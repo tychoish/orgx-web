@@ -1,0 +1,58 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    container: silex/emacs:${{ matrix.emacs-version }}-ci
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        emacs-version:
+          - "29.4"
+          - "30.2"
+          - "31.1"
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Lint Source Code
+        uses: tychoish/elisp-ci/lint@main
+        with:
+          elpaish: true
+
+      - name: Run ERT Tests
+        uses: tychoish/elisp-ci@main
+        with:
+          elpaish: true
+          dependencies: orgx webx logx
+
+  frontend:
+    runs-on: ubuntu-latest
+    container: silex/emacs:30.2-ci
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/checkout@v5
+        with:
+          repository: tychoish/webx.el
+          path: .ci-webx
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.4"
+
+      - name: Build and test Eliscript bundles via webx-build
+        run: |
+          emacs -Q --batch -L .ci-webx \
+            --eval "(progn (require 'webx-build) (princ (webx-test-frontend default-directory)))"

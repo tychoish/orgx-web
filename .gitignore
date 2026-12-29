@@ -1,0 +1,9 @@
+*.elc
+node_modules/
+assets/raw/
+assets/dist/
+coverage/
+test-results/
+playwright-report/
+.ci-elpa/
+.ci-webx/

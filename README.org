@@ -1,0 +1,45 @@
+#+title: orgx-web
+
+Mobile-friendly browser interface for ~orgx-capture-shell~ and a
+collapsible Org task explorer, built on ~webx~.
+
+* Overview
+
+~orgx-web~ registers on ~webx-apps-register~ (default prefix
+~/capture~) so it can share a single ~webx~ server and Tailscale origin
+with ~denote-web~ or run standalone.
+
+Features:
+- Continuous capture shell backed by live ~orgx-capture-shell-mode~
+  buffers (~title; body~ splitting, trailing ~;~ form trigger, and slash
+  commands ~/target~, ~/template~, ~/new~, ~/switch~, ~/shells~, ~/form~,
+  ~/denote~, ~/undo~, ~/recent~, ~/list~, ~/clear~, ~/help~).
+- Multi-session sync across live Emacs ~*orgx-capture-shell*~ buffers
+  and web-created sessions over ~webx-shell~ WebSockets.
+- Collapsible Org heading and task explorer powered by
+  ~org-element-parse-buffer~ with mtime caching, drawer folding,
+  TODO/tag/session-capture filters, click-to-target, and opt-in TODO
+  cycling (~orgx-web-allow-task-mutations~).
+- Mobile-first ~100dvh~ responsive layout with segmented
+  ~Shell | Tasks | Form | Shells~ navigation on phone viewports and a
+  split-pane workbench on desktop.
+
+* Usage
+
+#+begin_src emacs-lisp
+(require 'orgx-web)
+(setq orgx-web-prefix "/capture")
+(setq orgx-web-allow-task-mutations nil) ;; set t to enable POST /api/tasks/todo
+(orgx-web-start)
+#+end_src
+
+* Development
+
+Build and test the Eliscript frontend via ~webx-build~:
+
+#+begin_src sh
+emacs -Q --batch -L ~/src/webx.el \
+  --eval "(progn (require 'webx-build) (webx-test-frontend default-directory))"
+#+end_src
+
+~assets/dist/~ is generated at build time and ignored in git.

@@ -1,0 +1,11 @@
+{
+  "sourceRoot": "frontend",
+  "entries": [
+    "capture-app.eli",
+    "tasks.eli",
+    "form.eli"
+  ],
+  "outDir": "assets/raw",
+  "portableEntries": [],
+  "cache": false
+}

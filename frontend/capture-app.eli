@@ -1,0 +1,355 @@
+(module orgx.captureApp
+  (import "./tasks.eli" renderTaskExplorer)
+  (import "./form.eli" buildFormPayload populateTemplates populateHeadlines seedForm readFormValues)
+
+  (defun initialState ()
+    (js-object
+      :tab "shell"
+      :filter "all"
+      :query ""
+      :session ""
+      :file ""
+      :headline ""
+      :template "task"
+      :snapshot (js-object :files (js-array))
+      :sessions (js-array)
+      :templates (js-array)))
+
+  (defun formatTargetPill (file headline template)
+    (let* ((parts (if file (js-call file :split "/") (js-array)))
+           (base (if (> (js-length parts) 0)
+                   (aref parts (1- (js-length parts)))
+                   "none"))
+           (name (if (= base "") "none" base))
+           (hlPart (if (and headline (not (= headline "")))
+                     (str ":" headline)
+                     ""))
+           (tpl (if (and template (not (= template ""))) template "task")))
+      (str name hlPart " [" tpl "]")))
+
+  (defun wsUrlForLocation (loc)
+    (let* ((proto (if (= (get loc :protocol) "https:") "wss:" "ws:"))
+           (host (get loc :host)))
+      (str proto "//" host "/ws")))
+
+  (defun loadModule (path) (js* "import(path)"))
+
+  (defun mount (doc prefix runtime)
+    (let* ((state (initialState))
+           (mobile (js-call (get runtime :mobile) :initMobileShell
+                     (js-object :document doc :window (get doc :defaultView))))
+           (collapse (js-call (get runtime :collapse) :createCollapseStore
+                       (js-object :key (str "orgx-web:" prefix))))
+           (shellState (js-call (get runtime :shell) :createShellState ""))
+           (pillEl (js-call doc :getElementById "ox-target-pill"))
+           (badgeEl (js-call doc :getElementById "ox-ws-badge"))
+           (transcriptEl (js-call doc :getElementById "ox-transcript"))
+           (completionsEl (js-call doc :getElementById "ox-completions"))
+           (inputEl (js-call doc :getElementById "ox-shell-input"))
+           (shellFormEl (js-call doc :getElementById "ox-shell-form"))
+           (tasksTreeEl (js-call doc :getElementById "ox-tasks-tree"))
+           (taskSearchEl (js-call doc :getElementById "ox-task-search"))
+           (taskRefreshEl (js-call doc :getElementById "ox-task-refresh"))
+           (captureFormEl (js-call doc :getElementById "ox-capture-form"))
+           (formStatusEl (js-call doc :getElementById "ox-form-status"))
+           (formCancelEl (js-call doc :getElementById "ox-form-cancel"))
+           (openFormBtn (js-call doc :getElementById "ox-open-form-btn"))
+           (tplSelectEl (js-call doc :getElementById "ox-form-template"))
+           (hlListEl (js-call doc :getElementById "ox-headline-options"))
+           (sessionsListEl (js-call doc :getElementById "ox-sessions-list"))
+           (newSessionBtn (js-call doc :getElementById "ox-new-session"))
+           (wsClient nil)
+           (shellApi nil)
+           (updatePill nil)
+           (renderTasks nil)
+           (renderSessions nil)
+           (renderCompletions nil)
+           (fetchJson nil)
+           (refreshTasks nil)
+           (refreshTemplates nil)
+           (refreshHeadlines nil)
+           (refreshSessions nil)
+           (handleWsMessage nil)
+           (openForm nil))
+      (setq updatePill
+        (lambda ()
+          (when pillEl
+            (put pillEl :textContent
+              (formatTargetPill (get state :file) (get state :headline) (get state :template))))))
+      (setq fetchJson
+        (lambda (url options)
+          (js-call (js-call (js* "globalThis") :fetch url options)
+            :then (lambda (resp) (js-call resp :json)))))
+      (setq renderCompletions
+        (lambda (candidates)
+          (when completionsEl
+            (put completionsEl :textContent "")
+            (let ((items (or candidates (js-array))) (i 0))
+              (while (< i (js-length items))
+                (let* ((cand (aref items i))
+                       (chip (js-call doc :createElement "button")))
+                  (put chip :type "button")
+                  (put chip :className "ox-chip")
+                  (put chip :textContent cand)
+                  (js-call chip :addEventListener "click"
+                    (lambda ()
+                      (when inputEl
+                        (put inputEl :value cand)
+                        (js-call inputEl :focus))))
+                  (js-call completionsEl :appendChild chip))
+                (setq i (1+ i)))))))
+      (setq renderTasks
+        (lambda ()
+          (renderTaskExplorer doc tasksTreeEl (get state :snapshot)
+            (get state :filter) (get state :query) collapse
+            (js-object
+              :onTarget (lambda (node)
+                (let ((cmd (str "/target " (get node :file) ":" (get node :headlinePath))))
+                  (js-call wsClient :send (js-call shellState :buildSubmitFrame cmd))
+                  (js-call mobile :activate "shell")))
+              :onToggleTodo (lambda (node)
+                (js-call
+                  (funcall fetchJson (str prefix "/api/tasks/todo")
+                    (js-object
+                      :method "POST"
+                      :headers (js-object "Content-Type" "application/json")
+                      :body (js-call globalThis.JSON :stringify
+                              (js-object
+                                :file (get node :file)
+                                :customId (get node :customId)
+                                :orgId (get node :orgId)
+                                :headlinePath (get node :headlinePath)
+                                :pos (get node :pos)))))
+                  :then (lambda () (funcall refreshTasks))))))))
+      (setq renderSessions
+        (lambda ()
+          (when sessionsListEl
+            (put sessionsListEl :textContent "")
+            (let ((items (or (get state :sessions) (js-array))) (i 0))
+              (while (< i (js-length items))
+                (let* ((s (aref items i))
+                       (sid (get s :id))
+                       (btn (js-call doc :createElement "button"))
+                       (title (js-call doc :createElement "strong"))
+                       (meta (js-call doc :createElement "span")))
+                  (put btn :type "button")
+                  (put btn :className "ox-session-card")
+                  (when (= sid (get state :session))
+                    (js-call btn :setAttribute "aria-current" "true"))
+                  (put title :textContent (or (get s :title) sid))
+                  (put meta :textContent
+                    (formatTargetPill (get s :fileName) (get s :headline) (get s :template)))
+                  (js-call btn :appendChild title)
+                  (js-call btn :appendChild meta)
+                  (js-call btn :addEventListener "click"
+                    (lambda ()
+                      (js-call wsClient :send (js-object :type "shell:switch" :session sid))
+                      (js-call mobile :activate "shell")))
+                  (js-call sessionsListEl :appendChild btn))
+                (setq i (1+ i)))))))
+      (setq refreshTasks
+        (lambda ()
+          (let ((sid (get state :session)))
+            (js-call
+              (funcall fetchJson (str prefix "/api/tasks" (if sid (str "?session=" (js-call (js* "globalThis") :encodeURIComponent sid)) "")))
+              :then (lambda (data)
+                (put state :snapshot data)
+                (when (get data :activeFile) (put state :file (get data :activeFile)))
+                (when (not (= (get data :activeHeadline) nil))
+                  (put state :headline (get data :activeHeadline)))
+                (funcall updatePill)
+                (funcall renderTasks))))))
+      (setq refreshTemplates
+        (lambda ()
+          (js-call (funcall fetchJson (str prefix "/api/templates"))
+            :then (lambda (data)
+              (let ((items (or (get data :templates) (js-array))))
+                (put state :templates items)
+                (populateTemplates doc tplSelectEl items (get state :template)))))))
+      (setq refreshHeadlines
+        (lambda (file)
+          (when (and file (not (= file "")))
+            (js-call
+              (funcall fetchJson (str prefix "/api/headlines?file=" (js-call (js* "globalThis") :encodeURIComponent file)))
+              :then (lambda (data)
+                (populateHeadlines doc hlListEl (get data :headlines)))))))
+      (setq refreshSessions
+        (lambda ()
+          (js-call (funcall fetchJson (str prefix "/api/sessions"))
+            :then (lambda (data)
+              (put state :sessions (or (get data :sessions) (js-array)))
+              (when (and (= (get state :session) "") (get data :active))
+                (put state :session (get data :active))
+                (js-call shellState :setSession (get data :active)))
+              (funcall renderSessions)))))
+      (setq openForm
+        (lambda (seed)
+          (seedForm doc seed)
+          (when (get seed :file) (funcall refreshHeadlines (get seed :file)))
+          (js-call mobile :activate "form")))
+      (setq handleWsMessage
+        (lambda (raw)
+          (let ((msg (js-call globalThis.JSON :parse raw)))
+            (let ((kind (get msg :type)))
+              (cond
+                ((= kind "shell:output")
+                 (js-call shellState :appendEntry msg)
+                 (when shellApi (js-call shellApi :renderEntry msg))
+                 (when transcriptEl
+                   (put transcriptEl :scrollTop (get transcriptEl :scrollHeight))))
+                ((= kind "shell:state")
+                 (let ((sum (get msg :summary)))
+                   (when sum
+                     (when (get sum :file) (put state :file (get sum :file)))
+                     (when (not (= (get sum :headline) nil))
+                       (put state :headline (get sum :headline)))
+                     (when (get sum :template) (put state :template (get sum :template)))
+                     (funcall updatePill))))
+                ((= kind "shell:completions")
+                 (funcall renderCompletions (get msg :candidates)))
+                ((= kind "shell:sessions")
+                 (put state :sessions (or (get msg :sessions) (js-array)))
+                 (when (get msg :active)
+                   (put state :session (get msg :active))
+                   (js-call shellState :setSession (get msg :active))
+                   (js-call wsClient :subscribe (str "shell:" (get msg :active))))
+                 (funcall renderSessions))
+                ((= kind "shell:switched")
+                 (let ((s (get msg :session)))
+                   (when s
+                     (put state :session (get s :id))
+                     (js-call shellState :setSession (get s :id))
+                     (put state :file (or (get s :file) ""))
+                     (put state :headline (or (get s :headline) ""))
+                     (put state :template (or (get s :template) "task"))
+                     (funcall updatePill)))
+                 (when transcriptEl
+                   (put transcriptEl :textContent "")
+                   (let ((items (or (get msg :transcript) (js-array))) (i 0))
+                     (while (< i (js-length items))
+                       (when shellApi (js-call shellApi :renderEntry (aref items i)))
+                       (setq i (1+ i)))))
+                 (funcall refreshTasks))
+                ((= kind "shell:cleared")
+                 (when transcriptEl (put transcriptEl :textContent "")))
+                ((= kind "form:open")
+                 (funcall openForm msg))
+                ((= kind "tasks:updated")
+                 (funcall refreshTasks)))))))
+      (setq wsClient
+        (js-call (get runtime :ws) :createWSClient
+          (wsUrlForLocation (get (get doc :defaultView) :location))
+          (js-object
+            :onMessage handleWsMessage
+            :onState (lambda (st)
+              (when badgeEl
+                (put badgeEl :textContent st)
+                (js-call badgeEl :setAttribute "data-state" st))))))
+      (when shellFormEl
+        (setq shellApi
+          (js-call (get runtime :shell) :mountShell
+            shellFormEl transcriptEl wsClient shellState)))
+      (let ((chips (js-call doc :querySelectorAll "[data-ox-chip]")) (ci 0))
+        (while (< ci (js-length chips))
+          (let* ((chip (aref chips ci))
+                 (val (js-call chip :getAttribute "data-ox-chip")))
+            (js-call chip :addEventListener "click"
+              (lambda ()
+                (cond
+                  ((= val "/form")
+                   (funcall openForm (js-object :title (if inputEl (get inputEl :value) "")
+                                                 :file (get state :file)
+                                                 :headline (get state :headline)
+                                                 :template (get state :template))))
+                  ((js-call val :endsWith " ")
+                   (when inputEl
+                     (put inputEl :value val)
+                     (js-call inputEl :focus)
+                     (js-call wsClient :send (js-call shellState :buildCompleteFrame val))))
+                  (t
+                   (js-call wsClient :send (js-call shellState :buildSubmitFrame val)))))))
+          (setq ci (1+ ci))))
+      (when openFormBtn
+        (js-call openFormBtn :addEventListener "click"
+          (lambda ()
+            (funcall openForm (js-object :title (if inputEl (get inputEl :value) "")
+                                          :file (get state :file)
+                                          :headline (get state :headline)
+                                          :template (get state :template))))))
+      (when formCancelEl
+        (js-call formCancelEl :addEventListener "click"
+          (lambda () (js-call mobile :activate "shell"))))
+      (when captureFormEl
+        (js-call captureFormEl :addEventListener "submit"
+          (lambda (ev)
+            (js-call ev :preventDefault)
+            (let ((payload (buildFormPayload (readFormValues doc) (get state :session))))
+              (if (get payload :error)
+                (when formStatusEl (put formStatusEl :textContent (get payload :error)))
+                (js-call
+                  (funcall fetchJson (str prefix "/api/form")
+                    (js-object
+                      :method "POST"
+                      :headers (js-object "Content-Type" "application/json")
+                      :body (js-call globalThis.JSON :stringify payload)))
+                  :then (lambda (res)
+                    (when formStatusEl
+                      (put formStatusEl :textContent (or (get res :message) "Captured.")))
+                    (funcall refreshTasks)
+                    (js-call mobile :activate "shell"))))))))
+      (when taskSearchEl
+        (js-call taskSearchEl :addEventListener "input"
+          (lambda ()
+            (put state :query (get taskSearchEl :value))
+            (funcall renderTasks))))
+      (when taskRefreshEl
+        (js-call taskRefreshEl :addEventListener "click" (lambda () (funcall refreshTasks))))
+      (let ((filters (js-call doc :querySelectorAll "[data-ox-filter]")) (fi 0))
+        (while (< fi (js-length filters))
+          (let* ((btn (aref filters fi))
+                 (fval (js-call btn :getAttribute "data-ox-filter")))
+            (js-call btn :addEventListener "click"
+              (lambda ()
+                (put state :filter fval)
+                (let ((j 0))
+                  (while (< j (js-length filters))
+                    (js-call (aref filters j) :setAttribute "aria-pressed"
+                      (if (= (aref filters j) btn) "true" "false"))
+                    (setq j (1+ j))))
+                (funcall renderTasks))))
+          (setq fi (1+ fi))))
+      (when newSessionBtn
+        (js-call newSessionBtn :addEventListener "click"
+          (lambda ()
+            (js-call wsClient :send (js-object :type "shell:create" :title "")))))
+      (js-call wsClient :connect)
+      (js-call wsClient :subscribe "tasks")
+      (js-call wsClient :send (js-object :type "shell:sessions"))
+      (funcall refreshSessions)
+      (funcall refreshTemplates)
+      (funcall refreshTasks)
+      state))
+
+  (defun boot (doc prefix)
+    (js-call
+      (js-call globalThis.Promise :all
+        (js-array
+          (loadModule "/_webx/assets/ws.mjs")
+          (loadModule "/_webx/assets/shell.mjs")
+          (loadModule "/_webx/assets/collapse.mjs")
+          (loadModule "/_webx/assets/mobile.mjs")))
+      :then (lambda (mods)
+        (mount doc prefix
+          (js-object
+            :ws (aref mods 0)
+            :shell (aref mods 1)
+            :collapse (aref mods 2)
+            :mobile (aref mods 3))))))
+
+  (let ((doc (js* "typeof document !== 'undefined' ? document : null")))
+    (when doc
+      (let ((prefix (or (and (get doc :body) (js-call (get doc :body) :getAttribute "data-ox-prefix"))
+                        "/capture")))
+        (boot doc prefix))))
+
+  (export initialState formatTargetPill wsUrlForLocation mount boot))
