@@ -9,9 +9,9 @@
 
 ;;; Commentary:
 ;; A mountable web interface for `orgx-capture-shell' and collapsible Org
-;; task exploration, built on `webx'.  Register explicitly with
-;; `orgx-web-register'.  Loading this library does not start or modify the
-;; shared webx server.
+;; task exploration, built on `webx'.  Loading this library registers the
+;; app descriptor with the shared `webx-apps' lifecycle registry without
+;; starting the server, controller, or hooks.
 
 ;;; Code:
 
@@ -50,9 +50,23 @@ and recently captured files."
     (orgx-web-tasks-set-hub hub))
   (orgx-web-shell-handle-ws client text hub))
 
+(defun orgx-web--on-start (hub)
+  "Initialize controller, task hooks, and attach HUB when webx starts the app."
+  (orgx-web-shell-ensure-controller)
+  (orgx-web-tasks-install-hooks)
+  (when hub
+    (orgx-web-tasks-set-hub hub)
+    (orgx-web-shell-attach-hub hub)))
+
+(defun orgx-web--on-stop ()
+  "Remove task hooks and detach WebSocket hub when webx stops the app."
+  (orgx-web-tasks-remove-hooks)
+  (orgx-web-tasks-set-hub nil)
+  (orgx-web-shell-detach-hub))
+
 ;;;###autoload
 (defun orgx-web-register ()
-  "Register Orgx Capture Web routes with the shared webx app registry."
+  "Register Orgx Capture Web routes and lifecycle hooks with webx."
   (webx-apps-register
    'orgx-web
    :title "Capture"
@@ -61,36 +75,20 @@ and recently captured files."
    :static-dir (expand-file-name "assets/dist" orgx-web--directory)
    :ws-topics '("tasks")
    :ws-handler #'orgx-web--ws-handler
-   :routes (orgx-web-routes)))
-
-;;;###autoload
-(defun orgx-web-start ()
-  "Register Orgx Capture Web and start webx unless already running."
-  (interactive)
-  (orgx-web-shell-ensure-controller)
-  (orgx-web-tasks-install-hooks)
-  (orgx-web-register)
-  (unless (webx-apps-ws-hub)
-    (webx-apps-start))
-  (when-let* ((hub (webx-apps-ws-hub)))
-    (orgx-web-tasks-set-hub hub)
-    (orgx-web-shell-attach-hub hub)))
-
-;;;###autoload
-(defun orgx-web-stop ()
-  "Unmount Orgx Capture Web from webx and remove task cache hooks."
-  (interactive)
-  (orgx-web-tasks-remove-hooks)
-  (orgx-web-tasks-set-hub nil)
-  (orgx-web-shell-detach-hub)
-  (webx-apps-unregister 'orgx-web))
+   :routes (orgx-web-routes)
+   :on-start #'orgx-web--on-start
+   :on-stop #'orgx-web--on-stop))
 
 ;;;###autoload
 (defun orgx-web-open-browser ()
-  "Start Orgx Capture Web if necessary and open its browser page."
+  "Ensure Orgx Capture Web is registered and active on webx, then open it."
   (interactive)
-  (orgx-web-start)
+  (unless (webx-apps-get 'orgx-web)
+    (orgx-web-register))
+  (webx-apps-start-app 'orgx-web)
   (webx-apps-open 'orgx-web))
+
+(orgx-web-register)
 
 (declare-function webx-build-frontend "webx-build" (&optional directory))
 (declare-function webx-check-frontend "webx-build" (&optional directory))

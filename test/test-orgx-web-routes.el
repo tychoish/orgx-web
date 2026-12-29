@@ -54,7 +54,11 @@
                                                      :prefix "/capture"))))
        (should (= (webx-response-status html) 200))
        (should (string-match-p "ox-shell-form" (webx-response-body html)))
-       (should (string-match-p "ox-tasks-tree" (webx-response-body html))))
+       (should (string-match-p "ox-tasks-tree" (webx-response-body html)))
+       (should (string-match-p "ox-commands-menu" (webx-response-body html)))
+       (should (string-match-p "ox-display" (webx-response-body html)))
+       (should (string-search "Source+Serif+4" (webx-response-body html)))
+       (should-not (string-match-p "ox-chip-bar" (webx-response-body html))))
      (let* ((resp (webx-dispatch routes
                                  (webx-request-create :method 'GET :path "/api/tasks"
                                                       :query `(("session" . ,sid)))))

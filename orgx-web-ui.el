@@ -30,15 +30,16 @@
     ("html,body"
      (margin . "0") (padding . "0") (height . "100%")
      (background . "var(--bg-main)") (color . "var(--fg-main)")
-     (font-family . "var(--font-sans)"))
+     (font-family . "var(--font-ui)"))
     ("#ox-app"
      (display . "flex") (flex-direction . "column")
      (height . "100dvh") (max-height . "100dvh") (overflow . "hidden")
-     (background . "var(--bg-main)") (color . "var(--fg-main)"))
+     (background . "var(--bg-main)") (color . "var(--fg-main)")
+     (font-family . "var(--font-ui)"))
     (".webx-header"
      (display . "flex") (align-items . "center") (gap . "10px")
-     (padding . "8px 12px") (min-height . "52px")
-     (background . "var(--bg-panel)")
+     (padding . "8px 14px") (min-height . "56px")
+     (background . "var(--bg-main)")
      (border-bottom . "1px solid var(--border)")
      (flex . "0 0 auto"))
     (".webx-header-controls"
@@ -47,10 +48,12 @@
      (display . "block") (flex . "0 1 auto") (min-width . "0")
      (max-width . "100%")
      (overflow . "hidden") (text-overflow . "ellipsis") (white-space . "nowrap")
-     (padding . "6px 10px") (background . "var(--bg-soft)")
+     (padding . "5px 10px") (background . "var(--bg-panel)")
+     (border-radius . "6px")
      (font-family . "var(--font-mono)") (font-size . "12px"))
     (".ox-ws-badge"
-     (flex . "0 0 auto") (padding . "3px 8px"))
+     (flex . "0 0 auto") (padding . "3px 8px")
+     (font-family . "var(--font-mono)"))
     (".ox-ws-badge[data-state=open]"
      (color . "var(--success)") (border-color . "var(--success)")
      (background . "var(--bg-panel)"))
@@ -58,14 +61,18 @@
     (".ox-nav"
      (display . "grid") (grid-template-columns . "repeat(4,1fr)")
      (gap . "4px") (padding . "6px 8px")
-     (background . "var(--bg-panel)")
+     (background . "var(--bg-main)")
      (border-bottom . "1px solid var(--border)")
      (flex . "0 0 auto"))
     (".ox-nav button"
-     (min-height . "var(--tap-min)") (border-radius . "var(--radius)")
+     (min-height . "var(--tap-min)") (border-radius . "var(--radius-control, 6px)")
      (border . "1px solid var(--border)")
      (background . "var(--bg-main)") (color . "var(--fg-main)")
-     (font-size . "14px") (font-weight . "600") (cursor . "pointer"))
+     (font-family . "var(--font-ui)") (font-size . "14px") (font-weight . "600")
+     (cursor . "pointer")
+     (transition . "background-color 120ms ease,border-color 120ms ease,color 120ms ease"))
+    (".ox-nav button:hover:not(:disabled)"
+     (background . "var(--bg-panel)") (border-color . "var(--border-strong)"))
     (".ox-nav button[aria-current=page]"
      (background . "var(--bg-tint)") (border-color . "var(--accent)")
      (color . "var(--accent)"))
@@ -78,46 +85,83 @@
     (".ox-pane[hidden]" (display . "none"))
     (".ox-transcript"
      (flex . "1 1 auto") (min-height . "0") (overflow-y . "auto")
-     (padding . "12px") (display . "flex") (flex-direction . "column")
-     (gap . "6px") (font-family . "var(--font-mono)") (font-size . "13px"))
+     (padding . "14px") (display . "flex") (flex-direction . "column")
+     (gap . "6px") (font-family . "var(--font-mono)") (font-size . "13px")
+     (line-height . "1.55"))
     (".webx-shell-line"
      (padding . "6px 10px") (border-radius . "6px")
      (white-space . "pre-wrap") (overflow-wrap . "anywhere"))
     (".webx-shell-input"
-     (background . "var(--bg-soft)") (font-weight . "600"))
+     (background . "var(--bg-panel)") (border . "1px solid var(--border)")
+     (font-weight . "600"))
     (".webx-shell-output"
-     (background . "var(--bg-panel)") (color . "var(--fg-main)"))
+     (background . "var(--bg-main)") (color . "var(--fg-main)")
+     (border-left . "2px solid var(--border)"))
     (".webx-shell-error"
      (background . "var(--bg-panel)") (color . "var(--danger)")
      (border-left . "3px solid var(--danger)"))
+    (".ox-link"
+     (color . "var(--accent)") (text-decoration . "underline")
+     (text-underline-offset . "2px"))
+    (".ox-link:hover"
+     (color . "var(--accent-strong)"))
+    (".ox-link-file"
+     (font-family . "var(--font-mono)") (font-size . "0.95em")
+     (color . "var(--fg-muted)") (text-decoration . "underline dotted"))
     (".ox-completions"
      (display . "flex") (flex-wrap . "wrap") (gap . "6px")
      (padding . "6px 10px") (background . "var(--bg-panel)")
      (border-top . "1px solid var(--border)")
      (max-height . "120px") (overflow-y . "auto"))
     (".ox-completions:empty" (display . "none"))
-    (".ox-chip-bar"
-     (display . "flex") (gap . "6px") (overflow-x . "auto")
-     (padding . "6px 10px") (background . "var(--bg-panel)")
-     (border-top . "1px solid var(--border)") (flex . "0 0 auto"))
     (".ox-chip"
-     (font-size . "13px") (flex . "0 0 auto"))
+     (font-family . "var(--font-ui)") (font-size . "13px") (flex . "0 0 auto")
+     (min-height . "34px") (padding . "4px 12px"))
     (".ox-composer"
      (display . "flex") (align-items . "center") (gap . "6px")
      (padding . "8px 10px calc(8px + env(safe-area-inset-bottom) + var(--webx-kb-inset))")
-     (background . "var(--bg-panel)")
+     (background . "var(--bg-main)")
      (border-top . "1px solid var(--border)") (flex . "0 0 auto"))
     (".ox-composer input"
      (flex . "1 1 auto") (min-width . "0") (min-height . "var(--tap-min)")
      (padding . "8px 12px") (font-size . "16px"))
+    (".ox-commands-menu"
+     (flex . "0 0 auto") (position . "relative") (display . "inline-block"))
+    (".ox-commands-menu .ox-commands-trigger"
+     (display . "inline-flex") (align-items . "center") (justify-content . "center")
+     (gap . "5px") (min-height . "var(--tap-min)") (min-width . "var(--tap-min)")
+     (padding . "0 11px") (border-radius . "var(--radius-control, 6px)")
+     (border . "1px solid var(--border)") (background . "var(--bg-main)")
+     (color . "var(--fg-main)") (font-family . "var(--font-ui)")
+     (font-size . "14px") (font-weight . "600") (cursor . "pointer")
+     (transition . "background-color 120ms ease,border-color 120ms ease,color 120ms ease"))
+    (".ox-commands-menu .ox-commands-trigger::after" (content . "'▴'") (font-size . "0.8em"))
+    (".ox-commands-menu .ox-commands-trigger:hover"
+     (background . "var(--bg-panel)") (border-color . "var(--border-strong)"))
+    (".ox-commands-menu[open] > .ox-commands-trigger"
+     (background . "var(--bg-tint)") (border-color . "var(--accent)")
+     (color . "var(--accent)"))
+    (".ox-commands-menu > .webx-popup-menu-list"
+     (position . "absolute") (top . "auto") (bottom . "calc(100% + 6px)")
+     (left . "0") (right . "auto") (z-index . "60")
+     (width . "min(280px, calc(100vw - 24px))") (min-width . "14rem")
+     (max-width . "calc(100vw - 24px)") (max-height . "min(60dvh, 340px)")
+     (overflow-y . "auto") (margin . "0")
+     (box-shadow . "0 -6px 24px rgba(0,0,0,0.16)"))
+    (".ox-commands-menu .webx-popup-menu-item"
+     (min-height . "40px") (padding . "6px 10px"))
+    (".ox-commands-menu .webx-popup-menu-label"
+     (font-family . "var(--font-mono)") (font-size . "13px") (font-weight . "600"))
+    (".ox-commands-menu .webx-popup-menu-desc"
+     (font-family . "var(--font-ui)") (font-size . "12px") (color . "var(--fg-muted)"))
     (".ox-tasks-toolbar"
-     (display . "flex") (flex-direction . "column") (gap . "6px")
-     (padding . "8px 10px") (background . "var(--bg-panel)")
+     (display . "flex") (flex-direction . "column") (gap . "8px")
+     (padding . "10px 12px") (background . "var(--bg-main)")
      (border-bottom . "1px solid var(--border)") (flex . "0 0 auto"))
     (".ox-sessions-toolbar"
      (display . "flex") (gap . "8px") (align-items . "center")
      (justify-content . "space-between")
-     (padding . "8px 10px") (background . "var(--bg-panel)")
+     (padding . "10px 12px") (background . "var(--bg-main)")
      (border-bottom . "1px solid var(--border)") (flex . "0 0 auto"))
     (".ox-tasks-search-row"
      (display . "flex") (gap . "6px") (align-items . "center"))
@@ -128,13 +172,14 @@
      (display . "flex") (gap . "6px") (overflow-x . "auto"))
     (".ox-tasks-tree"
      (flex . "1 1 auto") (min-height . "0") (overflow-y . "auto")
-     (padding . "10px"))
+     (padding . "12px"))
     (".ox-file-group"
      (margin-bottom . "14px") (border . "1px solid var(--border)")
-     (border-radius . "var(--radius)") (overflow . "hidden"))
+     (border-radius . "var(--radius)") (overflow . "hidden")
+     (background . "var(--bg-main)"))
     (".ox-file-header"
      (padding . "8px 12px") (background . "var(--bg-panel)")
-     (font-weight . "700") (font-size . "13px")
+     (font-family . "var(--font-mono)") (font-weight . "600") (font-size . "13px")
      (border-bottom . "1px solid var(--border)"))
     (".ox-node"
      (border-bottom . "1px solid var(--border)"))
@@ -142,17 +187,23 @@
     (".ox-node-captured" (background . "var(--ox-captured-bg)"))
     (".ox-node-row"
      (display . "flex") (align-items . "center") (gap . "6px")
-     (padding . "6px 8px") (min-height . "var(--tap-min)"))
+     (padding . "6px 8px") (min-height . "var(--tap-min)")
+     (transition . "background-color 100ms ease"))
+    (".ox-node-row:hover" (background . "var(--bg-panel)"))
     (".ox-node-toggle"
-     (min-width . "32px") (min-height . "32px")
-     (border . "none") (background . "transparent")
-     (color . "var(--fg-muted)") (font-size . "14px") (cursor . "pointer"))
+     (min-width . "28px") (min-height . "28px")
+     (border . "1px solid transparent") (border-radius . "4px")
+     (background . "transparent")
+     (color . "var(--fg-muted)") (font-size . "13px") (cursor . "pointer"))
+    (".ox-node-toggle:hover:not(:disabled)"
+     (color . "var(--accent)") (border-color . "var(--border)")
+     (background . "var(--bg-main)"))
     (".ox-node-toggle:disabled"
      (cursor . "default"))
     (".ox-todo-badge"
-     (padding . "2px 7px") (border-radius . "5px")
+     (padding . "2px 7px") (border-radius . "4px")
      (border . "1px solid var(--border)")
-     (background . "var(--bg-soft)") (color . "var(--fg-main)")
+     (background . "var(--bg-panel)") (color . "var(--fg-main)")
      (font-family . "var(--font-mono)") (font-size . "11px")
      (font-weight . "700") (cursor . "pointer"))
     (".ox-todo-badge[data-todo=DONE]"
@@ -162,35 +213,59 @@
     (".ox-todo-badge[data-todo=BLOCKED]"
      (color . "var(--danger)") (border-color . "var(--danger)"))
     (".ox-node-title"
-     (flex . "1 1 auto") (min-width . "0") (font-size . "14px")
+     (flex . "1 1 auto") (min-width . "0") (font-size . "15px")
      (overflow-wrap . "anywhere"))
     (".ox-tag"
-     (font-size . "11px") (padding . "1px 6px") (border-radius . "999px")
-     (background . "var(--bg-soft)") (color . "var(--fg-muted)"))
+     (font-family . "var(--font-mono)") (font-size . "11px")
+     (padding . "1px 6px") (border-radius . "999px")
+     (background . "var(--bg-panel)") (color . "var(--fg-muted)")
+     (border . "1px solid var(--border)"))
     (".ox-target-btn"
-     (min-height . "34px") (padding . "4px 8px") (border-radius . "6px")
+     (min-height . "32px") (padding . "4px 9px") (border-radius . "6px")
      (border . "1px solid var(--border)") (background . "var(--bg-main)")
-     (color . "var(--fg-main)") (font-size . "12px") (cursor . "pointer"))
+     (color . "var(--fg-main)") (font-family . "var(--font-ui)")
+     (font-size . "12px") (font-weight . "600") (cursor . "pointer")
+     (transition . "background-color 120ms ease,border-color 120ms ease,color 120ms ease"))
+    (".ox-target-btn:hover"
+     (background . "var(--bg-tint)") (border-color . "var(--accent)")
+     (color . "var(--accent)"))
     (".ox-node-body"
-     (padding . "0 12px 8px 40px") (font-size . "13px")
-     (color . "var(--fg-muted)") (white-space . "pre-wrap"))
+     (padding . "4px 12px 10px 40px") (font-family . "var(--font-mono)")
+     (font-size . "13px") (line-height . "1.55")
+     (color . "var(--fg-main)") (white-space . "pre-wrap")
+     (overflow-wrap . "anywhere"))
     (".ox-drawer"
      (padding . "6px 12px") (margin . "4px 12px 8px 40px")
      (border . "1px solid var(--border)") (border-radius . "6px")
      (background . "var(--bg-panel)") (font-size . "12px")
      (font-family . "var(--font-mono)"))
+    (".ox-drawer summary"
+     (cursor . "pointer") (font-weight . "600") (color . "var(--fg-muted)"))
+    (".ox-drawer dl"
+     (display . "grid") (grid-template-columns . "max-content minmax(0,1fr)")
+     (gap . "4px 10px") (margin . "8px 0 0"))
+    (".ox-drawer dt" (color . "var(--fg-muted)"))
+    (".ox-drawer dd" (margin . "0") (overflow-wrap . "anywhere"))
+    (".ox-form-header"
+     (display . "flex") (align-items . "center") (justify-content . "space-between")
+     (padding . "12px 16px") (border-bottom . "1px solid var(--border)")
+     (background . "var(--bg-main)"))
+    (".ox-form-header h2"
+     (margin . "0") (font-size . "18px") (font-weight . "600"))
     (".ox-form"
-     (padding . "14px") (display . "flex") (flex-direction . "column")
-     (gap . "12px") (overflow-y . "auto"))
+     (padding . "16px") (display . "flex") (flex-direction . "column")
+     (gap . "14px") (overflow-y . "auto"))
     (".ox-field"
-     (display . "flex") (flex-direction . "column") (gap . "4px"))
+     (display . "flex") (flex-direction . "column") (gap . "5px"))
     (".ox-field label"
-     (font-size . "12px") (font-weight . "700") (color . "var(--fg-muted)")
+     (font-size . "12px") (font-weight . "600") (color . "var(--fg-muted)")
      (text-transform . "uppercase") (letter-spacing . "0.04em"))
     (".ox-field input,.ox-field select,.ox-field textarea"
-     (font-family . "inherit"))
+     (font-family . "var(--font-ui)") (width . "100%"))
+    (".ox-field textarea"
+     (font-family . "var(--font-mono)") (font-size . "14px") (line-height . "1.55"))
     (".ox-form-actions"
-     (display . "flex") (gap . "8px"))
+     (display . "flex") (gap . "8px") (padding-top . "4px"))
     (".ox-sessions-list"
      (padding . "12px") (display . "flex") (flex-direction . "column")
      (gap . "8px") (overflow-y . "auto"))
@@ -198,10 +273,23 @@
      (display . "flex") (flex-direction . "column") (gap . "4px")
      (padding . "12px") (border . "1px solid var(--border)")
      (border-radius . "var(--radius)") (background . "var(--bg-panel)")
-     (color . "var(--fg-main)")
-     (text-align . "left") (cursor . "pointer"))
+     (color . "var(--fg-main)") (font-family . "var(--font-ui)")
+     (text-align . "left") (cursor . "pointer")
+     (transition . "background-color 120ms ease,border-color 120ms ease"))
+    (".ox-session-card:hover"
+     (border-color . "var(--border-strong)"))
     (".ox-session-card[aria-current=true]"
      (border-color . "var(--accent)") (background . "var(--bg-tint)"))
+    ("@media (max-width: 767px)"
+     (".ox-commands-menu" (display . "inline-block") (max-width . "none"))
+     (".ox-commands-menu > .webx-popup-menu-list"
+      (position . "absolute") (top . "auto") (bottom . "calc(100% + 6px)")
+      (left . "0") (width . "min(280px, calc(100vw - 24px))")
+      (box-shadow . "0 -6px 24px rgba(0,0,0,0.16)"))
+     (".ox-composer .webx-btn-label,.ox-commands-menu .ox-commands-label"
+      (position . "absolute") (width . "1px") (height . "1px")
+      (padding . "0") (margin . "-1px") (overflow . "hidden")
+      (clip . "rect(0,0,0,0)") (white-space . "nowrap") (border . "0")))
     ("@media (min-width: 768px)"
      (".ox-desktop-only" (display . "inline-flex"))
      (".ox-nav" (display . "none"))
@@ -215,6 +303,16 @@
       (background . "var(--bg-main)")
       (border-left . "1px solid var(--border)")
       (box-shadow . "-8px 0 24px rgba(0,0,0,0.16)")))))
+
+(defun orgx-web-ui-command-items ()
+  "Return slash-command descriptor items for `webx-popup-menu'."
+  '((:label "/target" :value "/target " :description "Set capture file and headline")
+    (:label "/template" :value "/template " :description "Switch capture template")
+    (:label "/form" :value "/form" :description "Open structured capture form")
+    (:label "/undo" :value "/undo" :description "Undo last capture")
+    (:label "/recent" :value "/recent" :description "List recent captures")
+    (:label "/new" :value "/new" :description "Start a new capture shell")
+    (:label "/help" :value "/help" :description "Show shell commands")))
 
 (defun orgx-web-ui-page (prefix &optional initial-context)
   "Render the HTML5 shell page for Orgx Capture Web mounted at PREFIX.
@@ -235,11 +333,12 @@ INITIAL-CONTEXT is an optional plist with `:file', `:headline',
      (webx-dom-page
       :title "Orgx Capture"
       :full-bleed t
+      :head-extra (webx-view-font-head)
       :styles (list (webx-view-stylesheet) (orgx-web-ui-styles))
       :scripts (list (concat base "/static/capture-app.mjs"))
       :body-attrs `((data-ox-prefix . ,base))
       :body
-      `(div ((id . "ox-app"))
+      `(div ((id . "ox-app") (data-font . "serif") (data-controls-display . "both"))
             ,(webx-brand-header
               :logo "o."
               :wordmark "capture"
@@ -252,8 +351,10 @@ INITIAL-CONTEXT is an optional plist with `:file', `:headline',
                          (class . "webx-btn webx-btn--secondary ox-desktop-only")
                          (aria-controls . "ox-sessions-pane")
                          (aria-expanded . "false")
+                         (aria-label . "Capture shells")
                          (title . "Open capture shells"))
-                        "Shells")
+                        ,@(webx-control-content "☰" "Shells"))
+                ,(webx-display-menu :id "ox-display" :label "Display" :icon "◐")
                 (span ((id . "ox-ws-badge") (class . "webx-badge ox-ws-badge")
                        (data-state . "connecting"))
                       "connecting")))
@@ -276,38 +377,43 @@ INITIAL-CONTEXT is an optional plist with `:file', `:headline',
                           (div ((id . "ox-completions") (class . "ox-completions")
                                 (aria-label . "Slash command completions"))
                                "")
-                          (div ((class . "ox-chip-bar")
-                                (aria-label . "Quick commands"))
-                               (button ((type . "button") (class . "webx-chip ox-chip")
-                                        (data-ox-chip . "/target "))
-                                       "/target")
-                               (button ((type . "button") (class . "webx-chip ox-chip")
-                                        (data-ox-chip . "/template "))
-                                       "/template")
-                               (button ((type . "button") (class . "webx-chip ox-chip")
-                                        (data-ox-chip . "/form"))
-                                       "/form")
-                               (button ((type . "button") (class . "webx-chip ox-chip")
-                                        (data-ox-chip . "/undo"))
-                                       "/undo")
-                               (button ((type . "button") (class . "webx-chip ox-chip")
-                                        (data-ox-chip . "/recent"))
-                                       "/recent")
-                               (button ((type . "button") (class . "webx-chip ox-chip")
-                                        (data-ox-chip . "/help"))
-                                       "/help"))
                           (form ((id . "ox-shell-form") (class . "ox-composer"))
+                                (details ((id . "ox-commands-menu")
+                                          (class . "webx-popup-menu ox-commands-menu"))
+                                         (summary ((class . "webx-popup-menu-trigger ox-commands-trigger")
+                                                   (aria-label . "Commands")
+                                                   (title . "Slash commands"))
+                                                  (span ((class . "webx-icon") (aria-hidden . "true")) "/")
+                                                  (span ((class . "ox-commands-label")) "Cmds"))
+                                         (ul ((id . "ox-commands-menu-menu")
+                                              (class . "webx-popup-menu-list")
+                                              (role . "menu")
+                                              (aria-label . "Quick commands"))
+                                             ,@(seq-map
+                                                (lambda (item)
+                                                  `(li ((role . "none") (class . "webx-popup-menu-entry"))
+                                                       (button ((type . "button")
+                                                                (class . "webx-popup-menu-item")
+                                                                (role . "menuitem")
+                                                                (data-value . ,(plist-get item :value)))
+                                                               (span ((class . "webx-popup-menu-label"))
+                                                                     ,(plist-get item :label))
+                                                               (span ((class . "webx-popup-menu-desc"))
+                                                                     ,(plist-get item :description)))))
+                                                (orgx-web-ui-command-items))))
                                 (input ((id . "ox-shell-input") (type . "text")
                                         (autocomplete . "off")
                                         (enterkeyhint . "send")
                                         (placeholder . "Capture task, title; body, or /command")))
                                 (button ((id . "ox-open-form-btn") (type . "button")
                                          (class . "webx-btn webx-btn--secondary")
+                                         (aria-label . "Open capture form")
                                          (title . "Open capture form (;)"))
-                                        ";")
+                                        ,@(webx-control-content "✎" "Form"))
                                 (button ((type . "submit")
-                                         (class . "webx-btn"))
-                                        "Send")))
+                                         (class . "webx-btn")
+                                         (aria-label . "Send"))
+                                        ,@(webx-control-content "↵" "Send"))))
                  (section ((class . "ox-pane") (data-webx-panel . "tasks")
                            (hidden . "hidden") (aria-label . "Task Explorer"))
                           (div ((class . "ox-tasks-toolbar"))
@@ -315,8 +421,10 @@ INITIAL-CONTEXT is an optional plist with `:file', `:headline',
                                     (input ((id . "ox-task-search") (type . "search")
                                             (placeholder . "Filter headings, TODOs, #tags...")))
                                     (button ((id . "ox-task-refresh") (type . "button")
-                                             (class . "webx-btn webx-btn--secondary"))
-                                            "Sync"))
+                                             (class . "webx-btn webx-btn--secondary")
+                                             (aria-label . "Sync tasks")
+                                             (title . "Refresh task tree"))
+                                            ,@(webx-control-content "↻" "Sync")))
                                (div ((id . "ox-task-filters") (class . "ox-tasks-filters"))
                                     (button ((type . "button") (class . "webx-chip ox-chip")
                                              (data-ox-filter . "all")
@@ -338,6 +446,8 @@ INITIAL-CONTEXT is an optional plist with `:file', `:headline',
                                ""))
                  (section ((class . "ox-pane") (data-webx-panel . "form")
                            (hidden . "hidden") (aria-label . "Capture Form"))
+                          (div ((class . "ox-form-header"))
+                               (h2 nil "Capture Entry"))
                           (form ((id . "ox-capture-form") (class . "ox-form"))
                                 (div ((class . "ox-field"))
                                      (label ((for . "ox-form-title")) "Title")
@@ -363,7 +473,7 @@ INITIAL-CONTEXT is an optional plist with `:file', `:headline',
                                 (div ((class . "ox-form-actions"))
                                      (button ((id . "ox-form-submit") (type . "submit")
                                               (class . "webx-btn"))
-                                             "Capture")
+                                             ,@(webx-control-content "↵" "Capture"))
                                      (button ((id . "ox-form-cancel") (type . "button")
                                               (class . "webx-btn webx-btn--secondary"))
                                              "Cancel"))
@@ -374,7 +484,7 @@ INITIAL-CONTEXT is an optional plist with `:file', `:headline',
                           (div ((class . "ox-sessions-toolbar"))
                                (button ((id . "ox-new-session") (type . "button")
                                         (class . "webx-btn"))
-                                       "+ New Capture Shell")
+                                       ,@(webx-control-content "+" "New Capture Shell"))
                                (button ((id . "ox-sessions-close") (type . "button")
                                         (class . "webx-btn webx-btn--secondary ox-desktop-only")
                                         (aria-label . "Close capture shells"))

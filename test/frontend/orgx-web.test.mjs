@@ -8,7 +8,13 @@ import {
   handleWsEvent,
   submitCaptureForm
 } from "../../assets/dist/capture-app.mjs";
-import { nodeMatches, filterTree, renderTaskExplorer } from "../../assets/dist/tasks.mjs";
+import {
+  nodeMatches,
+  filterTree,
+  renderTaskExplorer,
+  appendOrgTextWithLinks,
+  resolveOrgLinkHref
+} from "../../assets/dist/tasks.mjs";
 import { buildFormPayload, formElements, seedForm, readFormValues } from "../../assets/dist/form.mjs";
 
 function makeFakeElement(tag = "div") {
@@ -54,7 +60,8 @@ function makeFakeElement(tag = "div") {
 function makeFakeDoc(idMap = {}) {
   return {
     getElementById(id) { return idMap[id] ?? null; },
-    createElement(tag) { return makeFakeElement(tag); }
+    createElement(tag) { return makeFakeElement(tag); },
+    createTextNode(text) { return { nodeType: 3, textContent: String(text) }; }
   };
 }
 
@@ -431,4 +438,27 @@ test("renderTaskExplorer shows toggle for body leaves, updates aria-label, and a
   const emptyToggle = emptyLeaf.children[0].children[0];
   expect(emptyToggle.textContent).toBe("·");
   expect(emptyToggle.disabled).toBe(true);
+});
+
+test("appendOrgTextWithLinks renders safe Org, Denote, and bare URLs without XSS", () => {
+  expect(resolveOrgLinkHref("https://example.com")).toBe("https://example.com");
+  expect(resolveOrgLinkHref("denote:20261226T100000::#anchor")).toBe("/denote/n/20261226T100000#anchor");
+  expect(resolveOrgLinkHref("javascript:alert(1)")).toBe(null);
+
+  const doc = makeFakeDoc();
+  const box = makeFakeElement("div");
+  appendOrgTextWithLinks(
+    doc,
+    box,
+    "See [[denote:20261226T100000][Root]] and https://example.com/a, plus [[javascript:alert(1)][bad]] and [[file:/tmp/a.org][a.org]]."
+  );
+  const links = box.children.filter((c) => c.tagName === "A");
+  expect(links.length).toBe(2);
+  expect(links[0].href).toBe("/denote/n/20261226T100000");
+  expect(links[0].textContent).toBe("Root");
+  expect(links[1].href).toBe("https://example.com/a");
+  expect(links[1].getAttribute("target")).toBe("_blank");
+  const fileSpan = box.children.find((c) => c.className === "ox-link-file");
+  expect(fileSpan.textContent).toBe("a.org");
+  expect(box.children.some((c) => c.tagName === "SCRIPT")).toBe(false);
 });

@@ -1,5 +1,5 @@
 (module orgx.captureApp
-  (import "./tasks.eli" renderTaskExplorer)
+  (import "./tasks.eli" renderTaskExplorer appendOrgTextWithLinks)
   (import "./form.eli" buildFormPayload populateTemplates populateHeadlines formElements seedForm readFormValues)
 
   (defun isDefined (v)
@@ -394,34 +394,50 @@
                     (funcall refreshTasks))
                   (setq hasConnectedOnce t)))))))
       (put wsCtx :wsClient wsClient)
+      (when (and (get runtime :mobile) (get (get runtime :mobile) :initDisplayMenu))
+        (js-call (get runtime :mobile) :initDisplayMenu
+          (js-object
+            :document doc
+            :window (get doc :defaultView)
+            :root (js-call doc :getElementById "ox-app")
+            :menu (js-call doc :getElementById "ox-display")
+            :storageKey (str "orgx-web:" prefix))))
       (when shellFormEl
-        (setq shellApi
-          (js-call (get runtime :shell) :mountShell
-            shellFormEl transcriptEl wsClient shellState))
+        (let ((rawShellApi (js-call (get runtime :shell) :mountShell
+                             shellFormEl transcriptEl wsClient shellState)))
+          (setq shellApi
+            (js-object
+              :renderEntry (lambda (entry)
+                (when transcriptEl
+                  (let ((row (js-call doc :createElement "div")))
+                    (put row :className (str "webx-shell-line webx-shell-" (or (get entry :kind) "output")))
+                    (appendOrgTextWithLinks doc row (or (get entry :text) ""))
+                    (js-call transcriptEl :appendChild row)
+                    (put transcriptEl :scrollTop (get transcriptEl :scrollHeight)))))
+              :clearTranscript (lambda () (js-call rawShellApi :clearTranscript)))))
         (put wsCtx :shellApi shellApi)
         (js-call shellFormEl :addEventListener "submit"
           (lambda ()
             (when completionsEl (put completionsEl :textContent "")))))
-      (let ((chips (js-call doc :querySelectorAll "[data-ox-chip]")) (ci 0))
-        (while (< ci (js-length chips))
-          (let* ((chip (aref chips ci))
-                 (val (js-call chip :getAttribute "data-ox-chip")))
-            (js-call chip :addEventListener "click"
-              (lambda ()
-                (cond
-                  ((= val "/form")
-                   (funcall openForm (js-object :title (if inputEl (get inputEl :value) "")
-                                                 :file (get state :file)
-                                                 :headline (get state :headline)
-                                                 :template (get state :template))))
-                  ((js-call val :endsWith " ")
-                   (when inputEl
-                     (put inputEl :value val)
-                     (js-call inputEl :focus)
-                     (js-call wsClient :send (js-call shellState :buildCompleteFrame val))))
-                  (t
-                   (js-call wsClient :send (js-call shellState :buildSubmitFrame val)))))))
-          (setq ci (1+ ci))))
+      (let ((cmdMenu (js-call doc :getElementById "ox-commands-menu"))
+            (runCmd (lambda (val)
+                      (cond
+                        ((= val "/form")
+                         (funcall openForm (js-object :title (if inputEl (get inputEl :value) "")
+                                                       :file (get state :file)
+                                                       :headline (get state :headline)
+                                                       :template (get state :template))))
+                        ((and val (js-call val :endsWith " "))
+                         (when inputEl
+                           (put inputEl :value val)
+                           (js-call inputEl :focus)
+                           (js-call wsClient :send (js-call shellState :buildCompleteFrame val))))
+                        (val
+                         (js-call wsClient :send (js-call shellState :buildSubmitFrame val)))))))
+        (when (and cmdMenu (get runtime :popupMenu))
+          (js-call (get runtime :popupMenu) :createPopupMenu
+            (js-object :root cmdMenu :document doc
+                       :onSelect (lambda (value _item) (funcall runCmd value))))))
       (when openFormBtn
         (js-call openFormBtn :addEventListener "click"
           (lambda ()
@@ -484,7 +500,8 @@
             (loadModule "/_webx/assets/collapse.mjs")
             (loadModule "/_webx/assets/mobile.mjs")
             (loadModule "/_webx/assets/http.mjs")
-            (loadModule "/_webx/assets/dom.mjs")))
+            (loadModule "/_webx/assets/dom.mjs")
+            (loadModule "/_webx/assets/popup-menu.mjs")))
         :then (lambda (mods)
           (mount doc prefix
             (js-object
@@ -493,7 +510,8 @@
               :collapse (aref mods 2)
               :mobile (aref mods 3)
               :http (aref mods 4)
-              :dom (aref mods 5)))))
+              :dom (aref mods 5)
+              :popupMenu (aref mods 6)))))
       :catch (lambda (err)
         (when (js* "typeof console !== 'undefined' && console && console.error")
           (js-call (js* "console") :error "orgx-web boot failed:" err)))))
