@@ -12,6 +12,7 @@
 
 ;;; Code:
 
+(require 'webx-apps)
 (require 'webx-css)
 (require 'webx-dom)
 (require 'webx-view)
@@ -108,6 +109,16 @@
     (".ox-link-file"
      (font-family . "var(--font-mono)") (font-size . "0.95em")
      (color . "var(--fg-muted)") (text-decoration . "underline dotted"))
+    (".ox-link-denote"
+     (color . "var(--accent)") (text-decoration . "underline")
+     (text-decoration-style . "solid") (text-underline-offset . "2px"))
+    (".ox-link-unresolved"
+     (color . "var(--fg-muted)") (text-decoration . "underline dotted")
+     (cursor . "help"))
+    (".ox-link-internal"
+     (font-family . "var(--font-mono)") (font-size . "0.92em")
+     (color . "var(--accent)") (text-decoration . "underline dotted")
+     (cursor . "help"))
     (".ox-completions"
      (display . "flex") (flex-wrap . "wrap") (gap . "6px")
      (padding . "6px 10px") (background . "var(--bg-panel)")
@@ -185,11 +196,36 @@
      (border-bottom . "1px solid var(--border)"))
     (".ox-node:last-child" (border-bottom . "none"))
     (".ox-node-captured" (background . "var(--ox-captured-bg)"))
+    (".ox-node[data-level=\"1\"] > .ox-node-row"
+     (background . "var(--bg-panel)")
+     (border-left . "3px solid var(--accent)")
+     (padding-top . "8px") (padding-bottom . "8px"))
+    (".ox-node[data-level=\"1\"] > .ox-node-row .ox-node-title"
+     (font-size . "17px") (font-weight . "700") (color . "var(--fg-main)")
+     (letter-spacing . "-0.01em"))
+    (".ox-node[data-level=\"2\"] > .ox-node-row"
+     (border-left . "2px solid var(--border-strong)"))
+    (".ox-node[data-level=\"2\"] > .ox-node-row .ox-node-title"
+     (font-size . "15.5px") (font-weight . "600") (color . "var(--fg-main)"))
+    (".ox-node[data-level=\"3\"] > .ox-node-row"
+     (border-left . "2px solid var(--border)"))
+    (".ox-node[data-level=\"3\"] > .ox-node-row .ox-node-title"
+     (font-size . "15px") (font-weight . "500") (color . "var(--fg-main)"))
+    (".ox-node[data-level=\"4\"] > .ox-node-row,.ox-node[data-level=\"5\"] > .ox-node-row,.ox-node[data-level=\"6\"] > .ox-node-row"
+     (border-left . "1px solid var(--border)"))
+    (".ox-node[data-level=\"4\"] > .ox-node-row .ox-node-title,.ox-node[data-level=\"5\"] > .ox-node-row .ox-node-title,.ox-node[data-level=\"6\"] > .ox-node-row .ox-node-title"
+     (font-size . "14.5px") (font-weight . "400") (color . "var(--fg-muted)"))
+    (".ox-node-stars"
+     (flex . "0 0 auto") (font-family . "var(--font-mono)")
+     (font-size . "11px") (color . "var(--fg-muted)") (user-select . "none"))
+    (".ox-node[data-level=\"1\"] > .ox-node-row .ox-node-stars"
+     (color . "var(--accent)") (font-weight . "700"))
     (".ox-node-row"
      (display . "flex") (align-items . "center") (gap . "6px")
-     (padding . "6px 8px") (min-height . "var(--tap-min)")
+     (padding . "6px 10px") (min-height . "var(--tap-min)")
      (transition . "background-color 100ms ease"))
     (".ox-node-row:hover" (background . "var(--bg-panel)"))
+    (".ox-node[data-level=\"1\"] > .ox-node-row:hover" (background . "var(--bg-tint)"))
     (".ox-node-toggle"
      (min-width . "28px") (min-height . "28px")
      (border . "1px solid transparent") (border-radius . "4px")
@@ -214,12 +250,19 @@
      (color . "var(--danger)") (border-color . "var(--danger)"))
     (".ox-node-title"
      (flex . "1 1 auto") (min-width . "0") (font-size . "15px")
+     (font-family . "var(--font-ui)") (line-height . "1.35")
      (overflow-wrap . "anywhere"))
     (".ox-tag"
-     (font-family . "var(--font-mono)") (font-size . "11px")
-     (padding . "1px 6px") (border-radius . "999px")
-     (background . "var(--bg-panel)") (color . "var(--fg-muted)")
-     (border . "1px solid var(--border)"))
+     (display . "inline-flex") (align-items . "center")
+     (flex . "0 0 auto") (font-family . "var(--font-mono)")
+     (font-size . "11px") (font-weight . "500") (line-height . "1.3")
+     (padding . "2px 7px") (border-radius . "999px")
+     (background . "var(--bg-tint)") (color . "var(--accent)")
+     (border . "1px solid var(--border)")
+     (letter-spacing . "0.01em") (white-space . "nowrap"))
+    (".ox-tag-group"
+     (display . "inline-flex") (align-items . "center") (gap . "4px")
+     (margin-inline-start . "4px") (vertical-align . "middle"))
     (".ox-target-btn"
      (min-height . "32px") (padding . "4px 9px") (border-radius . "6px")
      (border . "1px solid var(--border)") (background . "var(--bg-main)")
@@ -314,6 +357,13 @@
     (:label "/new" :value "/new" :description "Start a new capture shell")
     (:label "/help" :value "/help" :description "Show shell commands")))
 
+(defun orgx-web-ui-denote-prefix ()
+  "Return the active `denote-web' mount prefix, or empty string."
+  (or (when-let* ((app (webx-apps-get 'denote)))
+        (and (webx-app-enabled-p app)
+             (webx-app-prefix app)))
+      ""))
+
 (defun orgx-web-ui-page (prefix &optional initial-context)
   "Render the HTML5 shell page for Orgx Capture Web mounted at PREFIX.
 INITIAL-CONTEXT is an optional plist with `:file', `:headline',
@@ -325,6 +375,7 @@ INITIAL-CONTEXT is an optional plist with `:file', `:headline',
                         "none")))
          (hl (or (plist-get initial-context :headline) ""))
          (tpl (or (plist-get initial-context :template) "task"))
+         (denote-prefix (orgx-web-ui-denote-prefix))
          (pill (format "%s%s [%s]"
                        file-name
                        (if (string-empty-p hl) "" (concat ":" hl))
@@ -336,11 +387,12 @@ INITIAL-CONTEXT is an optional plist with `:file', `:headline',
       :head-extra (webx-view-font-head)
       :styles (list (webx-view-stylesheet) (orgx-web-ui-styles))
       :scripts (list (concat base "/static/capture-app.mjs"))
-      :body-attrs `((data-ox-prefix . ,base))
+      :body-attrs `((data-ox-prefix . ,base)
+                    (data-ox-denote-prefix . ,denote-prefix))
       :body
       `(div ((id . "ox-app") (data-font . "serif") (data-controls-display . "both"))
             ,(webx-brand-header
-              :logo "o."
+              :logo "c."
               :wordmark "capture"
               :href (concat base "/")
               :controls

@@ -58,6 +58,8 @@
        (should (string-match-p "ox-commands-menu" (webx-response-body html)))
        (should (string-match-p "ox-display" (webx-response-body html)))
        (should (string-search "Source+Serif+4" (webx-response-body html)))
+       (should (string-search ">c.</span>" (webx-response-body html)))
+       (should (string-search "data-ox-denote-prefix=" (webx-response-body html)))
        (should-not (string-match-p "ox-chip-bar" (webx-response-body html))))
      (let* ((resp (webx-dispatch routes
                                  (webx-request-create :method 'GET :path "/api/tasks"
@@ -65,6 +67,7 @@
             (data (test-orgx-web-routes--parse resp)))
        (should (= (webx-response-status resp) 200))
        (should (equal (plist-get data :activeFile) file))
+       (should (plist-member data :denotePrefix))
        (should (= (length (plist-get data :files)) 1)))
      (let* ((tpl-resp (webx-dispatch routes
                                      (webx-request-create :method 'GET :path "/api/templates")))

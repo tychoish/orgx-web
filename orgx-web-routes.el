@@ -40,11 +40,11 @@
          (ctx (orgx-web-shell-active-context session))
          (files (if (and explicit-file (not (string-empty-p explicit-file)))
                     (list (orgx-web-shell-validate-org-path explicit-file))
-                  (orgx-web-shell-active-files session include-agenda))))
-    (webx-json
-     (orgx-web-tasks-snapshot files
-                              :active-file (plist-get ctx :file)
-                              :active-headline (plist-get ctx :headline)))))
+                  (orgx-web-shell-active-files session include-agenda)))
+         (snap (orgx-web-tasks-snapshot files
+                                        :active-file (plist-get ctx :file)
+                                        :active-headline (plist-get ctx :headline))))
+    (webx-json (plist-put snap :denotePrefix (orgx-web-ui-denote-prefix)))))
 
 (defun orgx-web-routes-templates (_request)
   "Return available capture templates as JSON."

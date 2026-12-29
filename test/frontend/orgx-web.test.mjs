@@ -440,25 +440,78 @@ test("renderTaskExplorer shows toggle for body leaves, updates aria-label, and a
   expect(emptyToggle.disabled).toBe(true);
 });
 
-test("appendOrgTextWithLinks renders safe Org, Denote, and bare URLs without XSS", () => {
-  expect(resolveOrgLinkHref("https://example.com")).toBe("https://example.com");
-  expect(resolveOrgLinkHref("denote:20261226T100000::#anchor")).toBe("/denote/n/20261226T100000#anchor");
-  expect(resolveOrgLinkHref("javascript:alert(1)")).toBe(null);
+test("appendOrgTextWithLinks renders safe Org, Denote, internal links, and inline tags without XSS", () => {
+  expect(resolveOrgLinkHref("https://example.com", "")).toBe("https://example.com");
+  expect(resolveOrgLinkHref("denote:20261226T100000::#anchor", "/denote")).toBe("/denote/n/20261226T100000#anchor");
+  expect(resolveOrgLinkHref("denote:20261226T100000", "")).toBe(null);
+  expect(resolveOrgLinkHref("javascript:alert(1)", "/denote")).toBe(null);
 
+  // When denote-web is available, denote: links become clickable anchors.
   const doc = makeFakeDoc();
   const box = makeFakeElement("div");
   appendOrgTextWithLinks(
     doc,
     box,
-    "See [[denote:20261226T100000][Root]] and https://example.com/a, plus [[javascript:alert(1)][bad]] and [[file:/tmp/a.org][a.org]]."
+    "See [[denote:20261226T100000][Root]] and https://example.com/a, plus [[javascript:alert(1)][bad]], [[file:/tmp/a.org][a.org]], and [[id:abc-1][Task]] :work:emacs:",
+    "/denote"
   );
   const links = box.children.filter((c) => c.tagName === "A");
   expect(links.length).toBe(2);
   expect(links[0].href).toBe("/denote/n/20261226T100000");
   expect(links[0].textContent).toBe("Root");
+  expect(links[0].getAttribute("title")).toBe("Open in Denote: 20261226T100000");
   expect(links[1].href).toBe("https://example.com/a");
   expect(links[1].getAttribute("target")).toBe("_blank");
   const fileSpan = box.children.find((c) => c.className === "ox-link-file");
   expect(fileSpan.textContent).toBe("a.org");
+  const internalSpan = box.children.find((c) => c.className === "ox-link-internal");
+  expect(internalSpan.textContent).toBe("Task");
+  expect(internalSpan.getAttribute("title")).toBe("Org link: id:abc-1");
+  const tagGroup = box.children.find((c) => c.className === "ox-tag-group");
+  expect(tagGroup).toBeTruthy();
+  expect(tagGroup.children.map((c) => c.textContent)).toEqual([":work:", ":emacs:"]);
   expect(box.children.some((c) => c.tagName === "SCRIPT")).toBe(false);
+
+  // When denote-web is unavailable, denote: links render as unresolved spans with tooltip.
+  const box2 = makeFakeElement("div");
+  appendOrgTextWithLinks(doc, box2, "Ref [[denote:20261226T100000][Root]]", "");
+  expect(box2.children.filter((c) => c.tagName === "A").length).toBe(0);
+  const unresolved = box2.children.find((c) => c.className === "ox-link-denote ox-link-unresolved");
+  expect(unresolved).toBeTruthy();
+  expect(unresolved.getAttribute("title")).toContain("denote-web not available");
+});
+
+test("renderTaskExplorer sets data-level and renders level stars", () => {
+  const doc = makeFakeDoc();
+  const container = makeFakeElement("div");
+  const snapshot = {
+    denotePrefix: "/denote",
+    files: [
+      {
+        fileName: "a.org",
+        headings: [
+          {
+            id: "h1",
+            level: 1,
+            title: "Top",
+            todo: "",
+            tags: ["work"],
+            body: "",
+            drawers: [],
+            children: [
+              { id: "h2", level: 2, title: "Sub", todo: "TODO", tags: [], body: "", drawers: [], children: [] }
+            ]
+          }
+        ]
+      }
+    ]
+  };
+  renderTaskExplorer(doc, container, snapshot, "all", "", null, {});
+  const rootNode = container.children[0].children[1];
+  expect(rootNode.getAttribute("data-level")).toBe("1");
+  expect(rootNode.children[0].children[1].className).toBe("ox-node-stars");
+  expect(rootNode.children[0].children[1].textContent).toBe("*");
+  const childNode = rootNode.children[1].children[0];
+  expect(childNode.getAttribute("data-level")).toBe("2");
+  expect(childNode.children[0].children[1].textContent).toBe("**");
 });
