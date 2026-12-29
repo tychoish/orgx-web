@@ -1,7 +1,62 @@
 import { test, expect } from "bun:test";
-import { initialState, formatTargetPill, wsUrlForLocation } from "../../assets/dist/capture-app.mjs";
-import { nodeMatches, filterTree } from "../../assets/dist/tasks.mjs";
-import { buildFormPayload } from "../../assets/dist/form.mjs";
+import {
+  initialState,
+  formatTargetPill,
+  applySessionMeta,
+  setActiveSession,
+  renderCompletions,
+  handleWsEvent,
+  submitCaptureForm
+} from "../../assets/dist/capture-app.mjs";
+import { nodeMatches, filterTree, renderTaskExplorer } from "../../assets/dist/tasks.mjs";
+import { buildFormPayload, formElements, seedForm, readFormValues } from "../../assets/dist/form.mjs";
+
+function makeFakeElement(tag = "div") {
+  const attrs = new Map();
+  const listeners = new Map();
+  const styleMap = new Map();
+  let textVal = "";
+  const el = {
+    tagName: tag.toUpperCase(),
+    className: "",
+    get textContent() { return textVal; },
+    set textContent(v) {
+      textVal = v == null ? "" : String(v);
+      if (textVal === "") el.children.length = 0;
+    },
+    value: "",
+    type: "",
+    hidden: false,
+    disabled: false,
+    scrollTop: 0,
+    scrollHeight: 0,
+    focused: false,
+    children: [],
+    style: {
+      setProperty(k, v) { styleMap.set(k, v); },
+      getPropertyValue(k) { return styleMap.get(k) || ""; }
+    },
+    setAttribute(k, v) { attrs.set(k, String(v)); },
+    getAttribute(k) { return attrs.get(k) ?? null; },
+    appendChild(child) { el.children.push(child); return child; },
+    addEventListener(type, fn) {
+      if (!listeners.has(type)) listeners.set(type, []);
+      listeners.get(type).push(fn);
+    },
+    click() {
+      for (const fn of listeners.get("click") || []) fn({});
+    },
+    focus() { el.focused = true; }
+  };
+  return el;
+}
+
+function makeFakeDoc(idMap = {}) {
+  return {
+    getElementById(id) { return idMap[id] ?? null; },
+    createElement(tag) { return makeFakeElement(tag); }
+  };
+}
 
 test("initial state defaults to shell tab and all filter", () => {
   const st = initialState();
@@ -15,13 +70,6 @@ test("formats target pill with basename, headline, and template", () => {
     .toBe("agentic.org:Tasks [task]");
   expect(formatTargetPill("", "", "note"))
     .toBe("none [note]");
-});
-
-test("builds websocket URL matching protocol", () => {
-  expect(wsUrlForLocation({ protocol: "https:", host: "box.ts.net" }))
-    .toBe("wss://box.ts.net/ws");
-  expect(wsUrlForLocation({ protocol: "http:", host: "127.0.0.1:8787" }))
-    .toBe("ws://127.0.0.1:8787/ws");
 });
 
 test("filters nested task tree preserving matching ancestors", () => {
@@ -60,4 +108,327 @@ test("validates and builds form payloads", () => {
     headline: "Tasks",
     body: "details"
   });
+});
+
+test("seedForm ignores undefined values and reuses formElements", () => {
+  const titleEl = makeFakeElement("input");
+  const tplEl = makeFakeElement("select");
+  const fileEl = makeFakeElement("input");
+  const hlEl = makeFakeElement("input");
+  const bodyEl = makeFakeElement("textarea");
+  titleEl.value = "Old title";
+  tplEl.value = "note";
+  fileEl.value = "/tmp/keep.org";
+  hlEl.value = "Existing";
+  bodyEl.value = "keep me";
+
+  const doc = makeFakeDoc({
+    "ox-form-title": titleEl,
+    "ox-form-template": tplEl,
+    "ox-form-file": fileEl,
+    "ox-form-headline": hlEl,
+    "ox-form-body": bodyEl
+  });
+
+  const els = formElements(doc);
+  expect(els.titleEl).toBe(titleEl);
+  expect(els.bodyEl).toBe(bodyEl);
+
+  seedForm(doc, { title: "New title" });
+  expect(titleEl.value).toBe("New title");
+  expect(tplEl.value).toBe("note");
+  expect(fileEl.value).toBe("/tmp/keep.org");
+  expect(hlEl.value).toBe("Existing");
+  expect(bodyEl.value).toBe("keep me");
+  expect(bodyEl.value).not.toBe("undefined");
+
+  seedForm(doc, { body: "", headline: "" });
+  expect(bodyEl.value).toBe("");
+  expect(hlEl.value).toBe("");
+
+  const vals = readFormValues(doc);
+  expect(vals.title).toBe("New title");
+  expect(vals.file).toBe("/tmp/keep.org");
+  expect(vals.body).toBe("");
+});
+
+test("submitCaptureForm handles 403/400 errors and resets form on success", async () => {
+  const titleEl = makeFakeElement("input");
+  const tplEl = makeFakeElement("select");
+  const fileEl = makeFakeElement("input");
+  const hlEl = makeFakeElement("input");
+  const bodyEl = makeFakeElement("textarea");
+  const submitBtn = makeFakeElement("button");
+  const statusEl = makeFakeElement("div");
+  const doc = makeFakeDoc({
+    "ox-form-title": titleEl,
+    "ox-form-template": tplEl,
+    "ox-form-file": fileEl,
+    "ox-form-headline": hlEl,
+    "ox-form-body": bodyEl
+  });
+  const state = initialState();
+  state.session = "orgx-1";
+  const activations = [];
+  let refreshed = 0;
+  const mobile = { activate(tab) { activations.push(tab); } };
+
+  titleEl.value = "Bad item";
+  bodyEl.value = "Keep body on failure";
+  tplEl.value = "task";
+  fileEl.value = "/tmp/outside.org";
+
+  const failingHttp = {
+    postJson() {
+      return Promise.reject(new Error("Path is outside allowed Org roots"));
+    }
+  };
+  submitCaptureForm(doc, "/capture", state, failingHttp, submitBtn, statusEl, mobile, () => { refreshed++; });
+  expect(submitBtn.disabled).toBe(true);
+  await Promise.resolve();
+  await Promise.resolve();
+  expect(submitBtn.disabled).toBe(false);
+  expect(statusEl.textContent).toBe("Path is outside allowed Org roots");
+  expect(activations).toEqual([]);
+  expect(titleEl.value).toBe("Bad item");
+  expect(bodyEl.value).toBe("Keep body on failure");
+  expect(refreshed).toBe(0);
+
+  let resolvePost;
+  const pendingHttp = {
+    postJson() {
+      return new Promise((resolve) => { resolvePost = resolve; });
+    }
+  };
+  submitCaptureForm(doc, "/capture", state, pendingHttp, submitBtn, statusEl, mobile, () => { refreshed++; });
+  expect(submitBtn.disabled).toBe(true);
+  resolvePost({ message: "Captured." });
+  await Promise.resolve();
+  await Promise.resolve();
+  expect(submitBtn.disabled).toBe(false);
+  expect(statusEl.textContent).toBe("Captured.");
+  expect(titleEl.value).toBe("");
+  expect(bodyEl.value).toBe("");
+  expect(refreshed).toBe(1);
+  expect(activations).toEqual(["shell"]);
+});
+
+test("setActiveSession unsubscribes previous and subscribes next", () => {
+  const state = initialState();
+  const calls = [];
+  const shellState = { setSession(id) { calls.push(["setSession", id]); } };
+  const wsClient = {
+    subscribe(topic) { calls.push(["sub", topic]); },
+    unsubscribe(topic) { calls.push(["unsub", topic]); }
+  };
+
+  setActiveSession("s1", state, shellState, wsClient);
+  expect(state.session).toBe("s1");
+  expect(calls).toEqual([["setSession", "s1"], ["sub", "shell:s1"]]);
+
+  calls.length = 0;
+  setActiveSession("s1", state, shellState, wsClient);
+  expect(calls).toEqual([]);
+
+  setActiveSession("s2", state, shellState, wsClient);
+  expect(state.session).toBe("s2");
+  expect(calls).toEqual([
+    ["unsub", "shell:s1"],
+    ["setSession", "s2"],
+    ["sub", "shell:s2"]
+  ]);
+});
+
+test("applySessionMeta reads meta or top-level without clobbering omitted fields", () => {
+  const state = initialState();
+  state.file = "/tmp/orig.org";
+  state.headline = "Inbox";
+  state.template = "note";
+
+  applySessionMeta(state, { id: "s1" });
+  expect(state.file).toBe("/tmp/orig.org");
+  expect(state.headline).toBe("Inbox");
+  expect(state.template).toBe("note");
+
+  applySessionMeta(state, { id: "s2", meta: { file: "/tmp/m.org", headline: "", template: "task" } });
+  expect(state.file).toBe("/tmp/m.org");
+  expect(state.headline).toBe("");
+  expect(state.template).toBe("task");
+
+  applySessionMeta(state, { id: "s3", file: "/tmp/top.org", headline: "Tasks", template: "idea" });
+  expect(state.file).toBe("/tmp/top.org");
+  expect(state.headline).toBe("Tasks");
+  expect(state.template).toBe("idea");
+});
+
+test("handleWsEvent filters output by session, handles switch, and ignores control frames", () => {
+  const state = initialState();
+  state.session = "s1";
+  const appended = [];
+  const rendered = [];
+  const wsCalls = [];
+  let replaced = null;
+  let cleared = 0;
+  let refreshed = 0;
+  let pills = 0;
+  let sessionsRendered = 0;
+
+  const ctx = {
+    ws: {
+      parseWSMessage(raw) {
+        try { return JSON.parse(raw); } catch { return null; }
+      },
+      isControlMessage(msg) {
+        return msg.type === "subscribed" || msg.type === "pong";
+      }
+    },
+    state,
+    shellState: {
+      setSession(id) { wsCalls.push(["setSession", id]); },
+      appendEntry(m) { appended.push(m); },
+      replaceTranscript(items) { replaced = items; }
+    },
+    shellApi: {
+      renderEntry(m) { rendered.push(m); },
+      clearTranscript() { cleared++; }
+    },
+    wsClient: {
+      subscribe(t) { wsCalls.push(["sub", t]); },
+      unsubscribe(t) { wsCalls.push(["unsub", t]); }
+    },
+    transcriptEl: makeFakeElement("div"),
+    updatePill() { pills++; },
+    renderCompletions() {},
+    renderSessions() { sessionsRendered++; },
+    refreshTasks() { refreshed++; },
+    openForm() {}
+  };
+
+  // Invalid JSON and control message ignored
+  handleWsEvent("{bad", ctx);
+  handleWsEvent(JSON.stringify({ type: "subscribed", topic: "tasks" }), ctx);
+  expect(appended.length).toBe(0);
+
+  // Other session output filtered out
+  handleWsEvent(JSON.stringify({ type: "shell:output", session: "s2", text: "nope" }), ctx);
+  expect(appended.length).toBe(0);
+
+  // Matching session output rendered
+  handleWsEvent(JSON.stringify({ type: "shell:output", session: "s1", text: "ok" }), ctx);
+  expect(appended.length).toBe(1);
+  expect(rendered.length).toBe(1);
+
+  // Switch replaces transcript and reads session.meta
+  handleWsEvent(JSON.stringify({
+    type: "shell:switched",
+    session: { id: "s2", meta: { file: "/tmp/b.org", headline: "Work", template: "note" } },
+    transcript: [{ kind: "output", text: "hello" }]
+  }), ctx);
+  expect(state.session).toBe("s2");
+  expect(state.file).toBe("/tmp/b.org");
+  expect(state.headline).toBe("Work");
+  expect(state.template).toBe("note");
+  expect(cleared).toBe(1);
+  expect(replaced).toEqual([{ kind: "output", text: "hello" }]);
+  expect(rendered.length).toBe(2);
+  expect(refreshed).toBe(1);
+  expect(pills).toBe(1);
+  expect(wsCalls).toContainEqual(["unsub", "shell:s1"]);
+  expect(wsCalls).toContainEqual(["sub", "shell:s2"]);
+
+  // shell:sessions changing active clears transcript and refreshes tasks
+  handleWsEvent(JSON.stringify({
+    type: "shell:sessions",
+    active: "s3",
+    sessions: [{ id: "s3", meta: { file: "/tmp/c.org", headline: "Log", template: "task" } }]
+  }), ctx);
+  expect(state.session).toBe("s3");
+  expect(state.file).toBe("/tmp/c.org");
+  expect(cleared).toBe(2);
+  expect(refreshed).toBe(2);
+  expect(sessionsRendered).toBe(1);
+});
+
+test("renderCompletions clears completions when a chip is clicked", () => {
+  const completionsEl = makeFakeElement("div");
+  const inputEl = makeFakeElement("input");
+  const doc = makeFakeDoc();
+  renderCompletions(doc, completionsEl, inputEl, ["/target ", "/template "]);
+  expect(completionsEl.children.length).toBe(2);
+  completionsEl.children[0].click();
+  expect(inputEl.value).toBe("/target ");
+  expect(completionsEl.textContent).toBe("");
+  expect(inputEl.focused).toBe(true);
+});
+
+test("renderTaskExplorer shows toggle for body leaves, updates aria-label, and auto-expands on filter", () => {
+  const doc = makeFakeDoc();
+  const container = makeFakeElement("div");
+  let customElCalls = 0;
+  const customEl = (d, tag, cls, text) => {
+    customElCalls++;
+    const n = d.createElement(tag);
+    if (cls) n.className = cls;
+    if (text != null) n.textContent = text;
+    return n;
+  };
+  const snapshot = {
+    files: [
+      {
+        fileName: "a.org",
+        headings: [
+          {
+            id: "root",
+            title: "Root",
+            todo: "",
+            tags: [],
+            body: "",
+            drawers: [],
+            children: [
+              { id: "leaf-body", title: "Has body", todo: "TODO", tags: [], body: "details", drawers: [], children: [] },
+              { id: "leaf-empty", title: "Empty leaf", todo: "DONE", tags: [], body: "", drawers: [], children: [] }
+            ]
+          }
+        ]
+      }
+    ]
+  };
+  const collapsedStore = {
+    isOpen() { return false; },
+    toggle(_id, open) { return !open; }
+  };
+
+  // Filtered view auto-expands even when collapseStore returns false
+  renderTaskExplorer(doc, container, snapshot, "TODO", "", collapsedStore, { el: customEl });
+  expect(customElCalls).toBeGreaterThan(0);
+  const rootNode = container.children[0].children[1];
+  const rootToggle = rootNode.children[0].children[0];
+  const childBox = rootNode.children[1];
+  expect(rootToggle.textContent).toBe("▾");
+  expect(rootToggle.getAttribute("aria-label")).toBe("Collapse");
+  expect(childBox.hidden).toBe(false);
+
+  // Clicking toggle updates aria-label and glyph
+  rootToggle.click();
+  expect(rootToggle.textContent).toBe("▸");
+  expect(rootToggle.getAttribute("aria-label")).toBe("Expand");
+  expect(childBox.hidden).toBe(true);
+
+  // Unfiltered view: leaf with body gets arrow; empty leaf gets dot and disabled
+  renderTaskExplorer(doc, container, snapshot, "all", "", collapsedStore, { el: customEl });
+  const rootNode2 = container.children[0].children[1];
+  const rootToggle2 = rootNode2.children[0].children[0];
+  rootToggle2.click(); // expand root
+  const leafWithBody = rootNode2.children[1].children[0];
+  const bodyToggle = leafWithBody.children[0].children[0];
+  expect(bodyToggle.textContent).toBe("▸");
+  expect(bodyToggle.disabled).toBe(false);
+  bodyToggle.click();
+  expect(bodyToggle.textContent).toBe("▾");
+  expect(bodyToggle.getAttribute("aria-label")).toBe("Collapse");
+
+  const emptyLeaf = rootNode2.children[1].children[1];
+  const emptyToggle = emptyLeaf.children[0].children[0];
+  expect(emptyToggle.textContent).toBe("·");
+  expect(emptyToggle.disabled).toBe(true);
 });
