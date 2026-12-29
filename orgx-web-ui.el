@@ -38,10 +38,6 @@
      (background . "var(--bg-main)") (color . "var(--fg-main)")
      (font-family . "var(--font-ui)"))
     (".webx-header"
-     (display . "flex") (align-items . "center") (gap . "10px")
-     (padding . "8px 14px") (min-height . "56px")
-     (background . "var(--bg-main)")
-     (border-bottom . "1px solid var(--border)")
      (flex . "0 0 auto"))
     (".webx-header-controls"
      (flex . "1 1 auto") (min-width . "0") (justify-content . "flex-end"))
