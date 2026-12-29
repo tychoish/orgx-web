@@ -7,6 +7,7 @@
 ;;; Code:
 
 (require 'ert)
+(require 'org-capture)
 (require 'orgx-web-shell)
 
 (defun test-orgx-web-shell--with-env (fn)
@@ -78,6 +79,81 @@
        (should (member "/template" cmds)))
      (let ((hls (orgx-web-shell--on-complete session (concat "/target " file ":") shell)))
        (should (seq-some (lambda (h) (string-suffix-p ":Tasks" h)) hls))))))
+
+(ert-deftest test-orgx-web-shell-clear-and-empty-return-nil ()
+  (test-orgx-web-shell--with-env
+   (lambda (shell session _sid _file _events)
+     (should (null (orgx-web-shell--on-submit session "" shell)))
+     (should (null (orgx-web-shell--on-submit session "   " shell)))
+     (should (null (orgx-web-shell--on-submit session "/clear" shell))))))
+
+(ert-deftest test-orgx-web-shell-empty-session-id-uses-active ()
+  (test-orgx-web-shell--with-env
+   (lambda (_shell _session sid _file _events)
+     (let ((ctx (orgx-web-shell-active-context "")))
+       (should (equal (plist-get ctx :session) sid))))))
+
+(ert-deftest test-orgx-web-shell-new-updates-active-session ()
+  (test-orgx-web-shell--with-env
+   (lambda (shell session sid file _events)
+     (orgx-web-shell--on-submit session (concat "/new " file ":Tasks") shell)
+     (let ((active (webx-shell-active-session-id shell)))
+       (should active)
+       (should-not (equal active sid))))))
+
+(ert-deftest test-orgx-web-shell-interactive-template-check ()
+  (test-orgx-web-shell--with-env
+   (lambda (shell session _sid file events)
+     (let ((org-capture-templates
+            `(("q" "Quick" entry (file+headline ,file "Tasks") "* TODO %?\n")
+              ("p" "Prompt" entry (file+headline ,file "Tasks") "* TODO %^{Title}\n"))))
+       (orgx-web-shell--on-submit session "/template q" shell)
+       (let ((out (orgx-web-shell--on-submit session "Quick cursor task" shell)))
+         (should (string-match-p "Captured ->" out))
+         (should-not (seq-some (lambda (e) (equal (plist-get e :type) "form:open"))
+                               (funcall events))))
+       (orgx-web-shell--on-submit session "/template p" shell)
+       (let ((out (orgx-web-shell--on-submit session "Needs prompt" shell)))
+         (should (string-match-p "form" (downcase out)))
+         (should (seq-some (lambda (e) (equal (plist-get e :type) "form:open"))
+                           (funcall events))))))))
+
+(ert-deftest test-orgx-web-shell-custom-form-trigger-unescapes ()
+  (test-orgx-web-shell--with-env
+   (lambda (shell session sid file _events)
+     (let ((buf (plist-get (orgx-web-shell-active-context sid) :buffer)))
+       (with-current-buffer buf
+         (setq-local orgx-capture-shell-form-trigger "!"))
+       (orgx-web-shell--on-submit session "Bang test!!" shell)
+       (let ((contents (with-temp-buffer (insert-file-contents file) (buffer-string))))
+         (should (string-match-p "Bang test!" contents))
+         (should-not (string-match-p "Bang test!!" contents)))))))
+
+(ert-deftest test-orgx-web-shell-relative-target-completion ()
+  (test-orgx-web-shell--with-env
+   (lambda (shell session sid file _events)
+     (let* ((dir (file-name-directory file))
+            (name (file-name-nondirectory file))
+            (buf (plist-get (orgx-web-shell-active-context sid) :buffer)))
+       (with-current-buffer buf
+         (setq-local default-directory dir))
+       (let ((hls (orgx-web-shell--on-complete session (concat "/target " name ":") shell)))
+         (should (seq-some (lambda (h) (string-suffix-p ":Tasks" h)) hls)))))))
+
+(ert-deftest test-orgx-web-shell-commit-form-nil-file-resolves-target ()
+  (test-orgx-web-shell--with-env
+   (lambda (_shell _session sid file _events)
+     (let ((buf (plist-get (orgx-web-shell-active-context sid) :buffer)))
+       (with-current-buffer buf
+         (setq orgx-capture-shell-current-file nil))
+       (let ((res (orgx-web-shell-commit-form
+                   '(:title "Resolved target item" :file nil :body "Details")
+                   sid)))
+         (should (eq (plist-get res :ok) t))
+         (should (equal (plist-get res :file) (expand-file-name file)))
+         (should (member (expand-file-name file) orgx-web-shell--recent-files))
+         (let ((contents (with-temp-buffer (insert-file-contents file) (buffer-string))))
+           (should (string-match-p "Resolved target item" contents))))))))
 
 (provide 'test-orgx-web-shell)
 ;;; test-orgx-web-shell.el ends here

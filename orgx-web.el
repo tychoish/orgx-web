@@ -46,6 +46,8 @@ and recently captured files."
 
 (defun orgx-web--ws-handler (client text hub)
   "Forward WebSocket frame TEXT from CLIENT on HUB to `orgx-web-shell'."
+  (unless (eq orgx-web-tasks--hub hub)
+    (orgx-web-tasks-set-hub hub))
   (orgx-web-shell-handle-ws client text hub))
 
 ;;;###autoload
@@ -68,10 +70,9 @@ and recently captured files."
   (orgx-web-shell-ensure-controller)
   (orgx-web-tasks-install-hooks)
   (orgx-web-register)
-  (unless webx-apps--server
+  (unless (webx-apps-ws-hub)
     (webx-apps-start))
-  (when-let* ((hub (and webx-apps--server
-                        (webx-server-ws-hub webx-apps--server))))
+  (when-let* ((hub (webx-apps-ws-hub)))
     (orgx-web-tasks-set-hub hub)
     (orgx-web-shell-attach-hub hub)))
 

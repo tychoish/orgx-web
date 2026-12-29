@@ -80,5 +80,69 @@
                       (plist-get second :headings)))
        (should (map-elt orgx-web-tasks--cache (expand-file-name file)))))))
 
+(ert-deftest test-orgx-web-tasks-exact-session-captured-match ()
+  (test-orgx-web-tasks--with-temp-org
+   "* Tasks\n** TODO Test\n** TODO Testing suite\n"
+   (lambda (file)
+     (orgx-web-tasks-record-capture file "Test")
+     (let* ((snap (orgx-web-tasks-snapshot (list file)))
+            (fentry (aref (plist-get snap :files) 0))
+            (tasks (aref (plist-get fentry :headings) 0))
+            (children (plist-get tasks :children)))
+       (should (eq (plist-get (aref children 0) :sessionCaptured) t))
+       (should (eq (plist-get (aref children 1) :sessionCaptured) :false))))))
+
+(ert-deftest test-orgx-web-tasks-set-todo-rejects-invalid-keyword ()
+  (test-orgx-web-tasks--with-temp-org
+   "#+TODO: TODO DONE\n* TODO Item\n:PROPERTIES:\n:CUSTOM_ID: item-1\n:END:\n"
+   (lambda (file)
+     (should-error
+      (orgx-web-tasks-set-todo file '(:customId "item-1") "BOGUS")
+      :type 'user-error))))
+
+(ert-deftest test-orgx-web-tasks-set-todo-cycles-with-fast-selection ()
+  (test-orgx-web-tasks--with-temp-org
+   "#+TODO: NEXT(n) INPROG(i) | DONE(d)\n* NEXT Custom item\n:PROPERTIES:\n:CUSTOM_ID: cust-1\n:END:\n"
+   (lambda (file)
+     (let ((org-use-fast-todo-selection t)
+           (org-log-done 'time))
+       (let ((res (orgx-web-tasks-set-todo file '(:customId "cust-1") nil)))
+         (should (equal (plist-get res :todo) "INPROG"))
+         (should-not (get-file-buffer file)))))))
+
+(ert-deftest test-orgx-web-tasks-set-todo-rejects-dirty-buffer ()
+  (test-orgx-web-tasks--with-temp-org
+   "* TODO Dirty item\n:PROPERTIES:\n:CUSTOM_ID: dirty-1\n:END:\n"
+   (lambda (file)
+     (let ((buf (find-file-noselect file t)))
+       (with-current-buffer buf
+         (goto-char (point-max))
+         (insert "unsaved edit\n"))
+       (should-error
+        (orgx-web-tasks-set-todo file '(:customId "dirty-1") "DONE")
+        :type 'user-error)))))
+
+(ert-deftest test-orgx-web-tasks-set-todo-single-broadcast-with-hooks ()
+  (test-orgx-web-tasks--with-temp-org
+   "* TODO Broadcast item\n:PROPERTIES:\n:CUSTOM_ID: bcast-1\n:END:\n"
+   (lambda (file)
+     (let ((orig-hooks orgx-web-tasks--hooks-installed)
+           (orig-hub orgx-web-tasks--hub)
+           (events nil))
+       (unwind-protect
+           (progn
+             (orgx-web-tasks-set-hub (webx-ws-hub-create))
+             (orgx-web-tasks-install-hooks)
+             (cl-letf (((symbol-function 'webx-ws-broadcast)
+                        (lambda (_hub _topic payload)
+                          (push payload events))))
+               (orgx-web-tasks-set-todo file '(:customId "bcast-1") "DONE"))
+             (should (= (length events) 1))
+             (should (equal (plist-get (car events) :type) "tasks:updated"))
+             (should-not (get-file-buffer file)))
+         (orgx-web-tasks-set-hub orig-hub)
+         (unless orig-hooks
+           (orgx-web-tasks-remove-hooks)))))))
+
 (provide 'test-orgx-web-tasks)
 ;;; test-orgx-web-tasks.el ends here

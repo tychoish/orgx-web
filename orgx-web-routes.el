@@ -19,11 +19,12 @@
 (defvar orgx-web-allow-task-mutations)
 
 (defun orgx-web-routes--parse-json (request)
-  "Parse JSON body of REQUEST, returning nil on empty body."
-  (condition-case err
-      (webx-request-json request 'array)
-    (json-error
-     (user-error "Invalid JSON body: %s" (error-message-string err)))))
+  "Parse JSON body of REQUEST, requiring nil or a JSON object plist."
+  (let ((val (webx-request-json request 'array)))
+    (unless (or (null val)
+                (and (listp val) (plistp val) (keywordp (car val))))
+      (user-error "Expected JSON object"))
+    val))
 
 (defun orgx-web-routes-index (request)
   "Render the main Orgx Capture Web HTML page for REQUEST."
@@ -38,7 +39,7 @@
          (explicit-file (webx-request-query-param request "file"))
          (ctx (orgx-web-shell-active-context session))
          (files (if (and explicit-file (not (string-empty-p explicit-file)))
-                    (list explicit-file)
+                    (list (orgx-web-shell-validate-org-path explicit-file))
                   (orgx-web-shell-active-files session include-agenda))))
     (webx-json
      (orgx-web-tasks-snapshot files
@@ -51,10 +52,12 @@
 
 (defun orgx-web-routes-headlines (request)
   "Return outline heading paths for REQUEST query param `file' as JSON."
-  (let* ((file (or (webx-request-query-param request "file")
-                   (plist-get (orgx-web-shell-active-context
-                               (webx-request-query-param request "session"))
-                              :file))))
+  (let* ((explicit-file (webx-request-query-param request "file"))
+         (file (if (and explicit-file (not (string-empty-p explicit-file)))
+                   (orgx-web-shell-validate-org-path explicit-file)
+                 (plist-get (orgx-web-shell-active-context
+                             (webx-request-query-param request "session"))
+                            :file))))
     (webx-json
      (list :file (or file "")
            :headlines (orgx-web-shell-headlines file)))))
@@ -72,24 +75,18 @@
 
 (defun orgx-web-routes-form (request)
   "Commit a structured capture form POST in REQUEST."
-  (condition-case err
-      (let* ((payload (orgx-web-routes--parse-json request))
-             (session (plist-get payload :session))
-             (result (orgx-web-shell-commit-form payload session)))
-        (webx-json result))
-    (user-error
-     (webx-error 400 (error-message-string err)))))
+  (let* ((payload (orgx-web-routes--parse-json request))
+         (session (plist-get payload :session))
+         (result (orgx-web-shell-commit-form payload session)))
+    (webx-json result)))
 
 (defun orgx-web-routes-undo (request)
   "Undo the most recent capture for REQUEST's session."
-  (condition-case err
-      (let* ((payload (orgx-web-routes--parse-json request))
-             (session (or (plist-get payload :session)
-                          (webx-request-query-param request "session")))
-             (result (orgx-web-shell-undo session)))
-        (webx-json result))
-    (user-error
-     (webx-error 400 (error-message-string err)))))
+  (let* ((payload (orgx-web-routes--parse-json request))
+         (session (or (plist-get payload :session)
+                      (webx-request-query-param request "session")))
+         (result (orgx-web-shell-undo session)))
+    (webx-json result)))
 
 (defun orgx-web-routes-task-todo (request)
   "Toggle or set a heading's TODO state for REQUEST when mutations are enabled."
@@ -97,15 +94,10 @@
       (progn
         (logx-warn :cat 'orgx-web :msg "Rejected task mutation (disabled)")
         (webx-error 403 "Task mutations are disabled (set orgx-web-allow-task-mutations)"))
-    (condition-case err
-        (let* ((payload (orgx-web-routes--parse-json request))
-               (file (plist-get payload :file))
-               (state (plist-get payload :todo)))
-          (unless (and (stringp file) (not (string-empty-p file)))
-            (user-error "Missing target file"))
-          (webx-json (orgx-web-tasks-set-todo file payload state)))
-      (user-error
-       (webx-error 400 (error-message-string err))))))
+    (let* ((payload (orgx-web-routes--parse-json request))
+           (file (orgx-web-shell-validate-org-path (plist-get payload :file)))
+           (state (plist-get payload :todo)))
+      (webx-json (orgx-web-tasks-set-todo file payload state)))))
 
 (defun orgx-web-routes ()
   "Return the list of `webx-route' objects for Orgx Capture Web."

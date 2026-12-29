@@ -119,5 +119,87 @@
        (should (= (webx-response-status uresp) 200))
        (should (eq (plist-get udata :ok) t))))))
 
+(ert-deftest test-orgx-web-routes-rejects-non-object-json ()
+  (test-orgx-web-routes--with-app
+   (lambda (routes _file _sid)
+     (dolist (bad '("[]" "\"hello\"" "42"))
+       (let ((resp (webx-dispatch routes
+                                  (webx-request-create :method 'POST :path "/api/form"
+                                                       :body bad))))
+         (should (= (webx-response-status resp) 400)))))))
+
+(ert-deftest test-orgx-web-routes-validates-org-paths ()
+  (test-orgx-web-routes--with-app
+   (lambda (routes _file sid)
+     (let* ((org-directory (make-temp-file "orgx-web-root-" t))
+            (denote-directory nil)
+            (outside-org (make-temp-file "orgx-web-outside-" nil ".org"))
+            (non-org (make-temp-file "orgx-web-notorg-" nil ".txt"))
+            (orgx-web-allow-task-mutations t))
+       (unwind-protect
+           (progn
+             (with-temp-file outside-org (insert "* Outside\n"))
+             (with-temp-file non-org (insert "not org\n"))
+             ;; Non-.org path rejected
+             (should (= (webx-response-status
+                         (webx-dispatch routes
+                                        (webx-request-create
+                                         :method 'GET :path "/api/tasks"
+                                         :query `(("file" . ,non-org)))))
+                        400))
+             (should (= (webx-response-status
+                         (webx-dispatch routes
+                                        (webx-request-create
+                                         :method 'GET :path "/api/headlines"
+                                         :query `(("file" . ,non-org)))))
+                        400))
+             ;; Out-of-root .org path rejected across routes
+             (should (= (webx-response-status
+                         (webx-dispatch routes
+                                        (webx-request-create
+                                         :method 'GET :path "/api/tasks"
+                                         :query `(("file" . ,outside-org)))))
+                        400))
+             (should (= (webx-response-status
+                         (webx-dispatch routes
+                                        (webx-request-create
+                                         :method 'GET :path "/api/headlines"
+                                         :query `(("file" . ,outside-org)))))
+                        400))
+             (should (= (webx-response-status
+                         (webx-dispatch routes
+                                        (webx-request-create
+                                         :method 'POST :path "/api/form"
+                                         :body (json-serialize
+                                                (list :session sid
+                                                      :title "Escape"
+                                                      :file outside-org)))))
+                        400))
+             (should (= (webx-response-status
+                         (webx-dispatch routes
+                                        (webx-request-create
+                                         :method 'POST :path "/api/tasks/todo"
+                                         :body (json-serialize
+                                                (list :file outside-org
+                                                      :headlinePath "Outside"
+                                                      :todo "DONE")))))
+                        400)))
+         (ignore-errors (delete-file outside-org))
+         (ignore-errors (delete-file non-org))
+         (ignore-errors (delete-directory org-directory t)))))))
+
+(ert-deftest test-orgx-web-routes-ws-handler-refreshes-hub ()
+  (let ((orig-hub orgx-web-tasks--hub)
+        (hub-a (webx-ws-hub-create))
+        (hub-b (webx-ws-hub-create)))
+    (unwind-protect
+        (progn
+          (orgx-web-tasks-set-hub hub-a)
+          (cl-letf (((symbol-function 'orgx-web-shell-handle-ws)
+                     (lambda (&rest _) nil)))
+            (orgx-web--ws-handler 'client "{}" hub-b))
+          (should (eq orgx-web-tasks--hub hub-b)))
+      (orgx-web-tasks-set-hub orig-hub))))
+
 (provide 'test-orgx-web-routes)
 ;;; test-orgx-web-routes.el ends here

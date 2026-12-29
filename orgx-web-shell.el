@@ -63,22 +63,7 @@
 (defun orgx-web-shell--session-prompt (buf &optional status)
   "Return clean prompt string for capture shell BUF and STATUS."
   (with-current-buffer buf
-    (let* ((indicator (pcase status
-                        ('success "✓")
-                        ('error "✗")
-                        (_ "●")))
-           (file-name (if orgx-capture-shell-current-file
-                          (file-name-nondirectory orgx-capture-shell-current-file)
-                        "none"))
-           (hl orgx-capture-shell-current-headline)
-           (tpl (orgx-web-shell--template-string
-                 orgx-capture-shell-current-template)))
-      (format "%s [%s%s · %s] ❯ "
-              indicator file-name
-              (if (and hl (not (string-empty-p hl)))
-                  (format " : %s" hl)
-                "")
-              tpl))))
+    (substring-no-properties (orgx-capture-shell--prompt-string status))))
 
 (defun orgx-web-shell--session-meta (buf)
   "Return JSON-encodable metadata plist describing shell BUF."
@@ -169,6 +154,10 @@ Never displays the buffer or changes Emacs window layout."
           (setf (webx-shell-active-session-id shell) sid))))
     buf))
 
+(defun orgx-web-shell--emit-event (shell session payload)
+  "Send event PAYLOAD on SESSION's topic via SHELL's hub when attached."
+  (webx-shell-broadcast shell (webx-shell-session-id session) payload))
+
 (defun orgx-web-shell--sync-session-state (shell session buf &optional status)
   "Refresh SESSION metadata and prompt in SHELL from BUF and STATUS."
   (let* ((meta (orgx-web-shell--session-meta buf))
@@ -184,14 +173,12 @@ Never displays the buffer or changes Emacs window layout."
     (when (and (plist-get meta :file)
                (not (string-empty-p (plist-get meta :file))))
       (orgx-web-shell--record-file (plist-get meta :file)))
-    (when-let* ((hub (webx-shell-hub shell)))
-      (webx-ws-broadcast
-       hub
-       (webx-shell-topic (webx-shell-session-id session))
-       (list :type "shell:state"
-             :session (webx-shell-session-id session)
-             :summary (orgx-web-shell--session-summary
-                       (webx-shell-session-id session) buf session))))))
+    (orgx-web-shell--emit-event
+     shell session
+     (list :type "shell:state"
+           :session (webx-shell-session-id session)
+           :summary (orgx-web-shell--session-summary
+                     (webx-shell-session-id session) buf session)))))
 
 (defun orgx-web-shell--denote-candidates ()
   "Return Denote note candidate plists when Denote is available."
@@ -211,14 +198,6 @@ Never displays the buffer or changes Emacs window layout."
                :title title
                :annotation (format "[%s] %s" id title))))
      (denote-directory-files))))
-
-(defun orgx-web-shell--emit-event (shell session payload)
-  "Send event PAYLOAD on SESSION's topic via SHELL's hub when attached."
-  (when-let* ((hub (webx-shell-hub shell)))
-    (webx-ws-broadcast
-     hub
-     (webx-shell-topic (webx-shell-session-id session))
-     payload)))
 
 (defun orgx-web-shell--handle-denote-command (shell session buf args)
   "Handle `/denote ARGS' headlessly on BUF in SHELL and SESSION."
@@ -264,10 +243,10 @@ Never displays the buffer or changes Emacs window layout."
   (when-let* ((entry (orgx-capture-shell--find-template template))
               (raw (nth 4 entry))
               ((stringp raw)))
-    (string-match-p "%\\^\\|%\\?" raw)))
+    (string-match-p "%\\^" raw)))
 
 (defun orgx-web-shell--handle-slash (shell session buf trimmed)
-  "Execute slash command TRIMED on BUF within SHELL/SESSION headlessly."
+  "Execute slash command TRIMMED on BUF within SHELL/SESSION headlessly."
   (let* ((parts (split-string (string-remove-prefix "/" trimmed) "[ \t]+" t))
          (verb (downcase (or (car parts) "")))
          (args (string-join (cdr parts) " ")))
@@ -298,6 +277,7 @@ Never displays the buffer or changes Emacs window layout."
                             :headline (when (and spec (plist-get spec :has-headline))
                                         (or (plist-get spec :headline) ""))))
                   (new-sid (orgx-web-shell--ensure-session-for-buffer shell new-buf)))
+             (setf (webx-shell-active-session-id shell) new-sid)
              (orgx-web-shell--emit-event
               shell session
               (list :type "shell:sessions"
@@ -337,21 +317,22 @@ Never displays the buffer or changes Emacs window layout."
       ((or "escape" "capture")
        "Standard org-capture requires an Emacs frame; use /form in the browser.")
       ("clear"
-       (setf (webx-shell-session-transcript session) nil)
-       (orgx-web-shell--emit-event
-        shell session
-        (list :type "shell:cleared" :session (webx-shell-session-id session)))
-       "")
+       (webx-shell-clear-session shell (webx-shell-session-id session))
+       nil)
       (_
        (let* ((orgx-capture-shell--status 'ready)
+              (undo-file (when (equal verb "undo")
+                           (with-current-buffer buf
+                             (car-safe (car-safe orgx-capture-shell-undo-ring)))))
               (out (with-current-buffer buf
                      (let ((res (orgx-capture-shell--execute-slash-command trimmed)))
                        (orgx-capture-shell--rename-buffer)
                        res)))
               (final-status orgx-capture-shell--status))
          (orgx-web-shell--sync-session-state shell session buf final-status)
-         (when (member verb '("undo"))
-           (orgx-web-tasks-invalidate nil t))
+         (when (and (equal verb "undo")
+                    (not orgx-web-tasks--hooks-installed))
+           (orgx-web-tasks-invalidate undo-file t))
          (or out ""))))))
 
 (defun orgx-web-shell--on-submit (session input shell)
@@ -360,7 +341,7 @@ Never displays the buffer or changes Emacs window layout."
          (buf (orgx-web-shell--resolve-buffer shell sid))
          (trimmed (string-trim (or input ""))))
     (cond
-     ((string-empty-p trimmed) "")
+     ((string-empty-p trimmed) nil)
      ((string-prefix-p "/" trimmed)
       (orgx-web-shell--handle-slash shell session buf trimmed))
      ((with-current-buffer buf
@@ -381,7 +362,8 @@ Never displays the buffer or changes Emacs window layout."
         "Opened capture form."))
      ((with-current-buffer buf
         (orgx-web-shell--template-interactive-p orgx-capture-shell-current-template))
-      (let* ((pair (orgx-web-shell--split-title-body trimmed))
+      (let* ((pair (with-current-buffer buf
+                     (orgx-web-shell--split-title-body trimmed)))
              (meta (orgx-web-shell--session-meta buf)))
         (orgx-web-shell--emit-event
          shell session
@@ -396,22 +378,25 @@ Never displays the buffer or changes Emacs window layout."
         "Template has interactive prompts; opened capture form."))
      (t
       (let* ((orgx-capture-shell--status 'ready)
-             (pair (orgx-web-shell--split-title-body trimmed))
-             (msg
+             (captured
               (with-current-buffer buf
-                (unless orgx-capture-shell-current-file
-                  (let ((res (orgx-capture-shell--resolve-target)))
-                    (orgx-capture-shell--set-target (car res) (cdr res))))
-                (let* ((target-file orgx-capture-shell-current-file)
-                       (res (orgx-capture-shell--capture
-                             (car pair) :body (cdr pair))))
-                  (orgx-capture-shell--rename-buffer)
-                  (orgx-web-tasks-record-capture target-file (car pair))
-                  (orgx-web-shell--record-file target-file)
-                  res)))
+                (let ((pair (orgx-web-shell--split-title-body trimmed)))
+                  (unless orgx-capture-shell-current-file
+                    (let ((res (orgx-capture-shell--resolve-target)))
+                      (orgx-capture-shell--set-target (car res) (cdr res))))
+                  (let* ((target-file orgx-capture-shell-current-file)
+                         (res (orgx-capture-shell--capture
+                               (car pair) :body (cdr pair))))
+                    (orgx-capture-shell--rename-buffer)
+                    (orgx-web-tasks-record-capture target-file (car pair))
+                    (orgx-web-shell--record-file target-file)
+                    (cons target-file res)))))
+             (target-file (car captured))
+             (msg (cdr captured))
              (status orgx-capture-shell--status))
         (orgx-web-shell--sync-session-state shell session buf status)
-        (orgx-web-tasks-invalidate nil t)
+        (unless orgx-web-tasks--hooks-installed
+          (orgx-web-tasks-invalidate target-file t))
         (logx-info :cat 'orgx-web :msg "Captured entry via shell"
                    :session sid :status status)
         msg)))))
@@ -437,28 +422,31 @@ Never displays the buffer or changes Emacs window layout."
                                (string-search arg (buffer-name b)))
                              (orgx-capture-shell--buffers)))))
      ((string-match "\\`/denote[ \t]+\\(.*\\)\\'" text)
-      (let ((arg (downcase (match-string 1 text))))
-        (seq-map (lambda (c) (concat "/denote " (plist-get c :value)))
-                 (seq-filter (lambda (c)
-                               (string-search arg (downcase (plist-get c :value))))
-                             (or (orgx-web-shell--denote-candidates) nil)))))
+      (when (fboundp 'denote-directory-files)
+        (let ((arg (downcase (match-string 1 text))))
+          (seq-map (lambda (name) (concat "/denote " name))
+                   (seq-filter (lambda (name)
+                                 (string-search arg (downcase name)))
+                               (seq-map #'file-name-nondirectory
+                                        (denote-directory-files)))))))
      ((string-match "\\`/\\(?:target\\|t\\|new\\)[ \t]+\\(.*\\)\\'" text)
       (let* ((arg (match-string 1 text))
              (verb (car (split-string text "[ \t]+" t)))
              (colon (string-search ":" arg)))
-        (if colon
-            (let* ((file (expand-file-name (substring arg 0 colon)))
-                   (hl-prefix (substring arg (1+ colon))))
-              (seq-map (lambda (h) (format "%s %s:%s" verb file h))
-                       (seq-filter (lambda (h)
-                                     (string-prefix-p hl-prefix h))
-                                   (or (orgx-capture-shell--headline-paths file)
-                                       nil))))
-          (let ((known (orgx-web-shell-active-files)))
-            (seq-map (lambda (f) (format "%s %s" verb f))
-                     (seq-filter (lambda (f)
-                                   (string-search (downcase arg) (downcase f)))
-                                 known))))))
+        (with-current-buffer buf
+          (if colon
+              (let* ((file (expand-file-name (substring arg 0 colon)))
+                     (hl-prefix (substring arg (1+ colon))))
+                (seq-map (lambda (h) (format "%s %s:%s" verb file h))
+                         (seq-filter (lambda (h)
+                                       (string-prefix-p hl-prefix h))
+                                     (or (orgx-capture-shell--headline-paths file)
+                                         nil))))
+            (let ((known (orgx-web-shell-active-files)))
+              (seq-map (lambda (f) (format "%s %s" verb f))
+                       (seq-filter (lambda (f)
+                                     (string-search (downcase arg) (downcase f)))
+                                   known)))))))
      (t
       (with-current-buffer buf
         (seq-filter (lambda (cmd) (string-prefix-p text cmd))
@@ -512,19 +500,21 @@ When HUB is non-nil, attach it for WebSocket broadcasts."
   "Attach HUB to `orgx-web-shell--controller'."
   (setq orgx-web-shell--attached-hub hub)
   (let ((shell (orgx-web-shell-ensure-controller)))
-    (setf (webx-shell-hub shell) hub)
+    (if hub
+        (webx-shell-attach-hub shell hub)
+      (webx-shell-detach-hub shell))
     shell))
 
 (defun orgx-web-shell-detach-hub ()
   "Detach the current WebSocket hub from `orgx-web-shell--controller'."
   (setq orgx-web-shell--attached-hub nil)
   (when orgx-web-shell--controller
-    (setf (webx-shell-hub orgx-web-shell--controller) nil)))
+    (webx-shell-detach-hub orgx-web-shell--controller)))
 
 (defun orgx-web-shell-handle-ws (client text hub)
   "Handle WebSocket frame TEXT from CLIENT on HUB."
   (let ((shell (orgx-web-shell-ensure-controller)))
-    (unless (eq (webx-shell-hub shell) hub)
+    (when (and hub (not (eq (webx-shell-hub shell) hub)))
       (setf (webx-shell-hub shell) hub))
     (webx-shell-handle-message shell client text hub)))
 
@@ -554,7 +544,10 @@ When HUB is non-nil, attach it for WebSocket broadcasts."
 (defun orgx-web-shell-active-context (&optional session-id)
   "Return plist (:session :file :headline :template :buffer) for SESSION-ID."
   (let* ((shell (orgx-web-shell-ensure-controller))
-         (sid (or session-id (webx-shell-active-session-id shell)))
+         (norm-sid (and (stringp session-id)
+                        (not (string-empty-p session-id))
+                        session-id))
+         (sid (or norm-sid (webx-shell-active-session-id shell)))
          (buf (orgx-web-shell--resolve-buffer shell sid))
          (resolved-sid (or (map-elt orgx-web-shell--buffer-sessions buf) sid))
          (meta (orgx-web-shell--session-meta buf)))
@@ -582,13 +575,49 @@ INCLUDE-AGENDA is non-nil, append variable `org-agenda-files'."
                       (when default-target (list default-target))
                       orgx-web-shell--recent-files
                       agenda)))
-    (delete-dups
-     (seq-filter (lambda (f)
-                   (and (stringp f)
-                        (not (string-empty-p f))
-                        (file-readable-p f)
-                        (not (file-directory-p f))))
-                 (seq-map #'expand-file-name all)))))
+    (orgx-web-tasks--readable-files all)))
+
+(defun orgx-web-shell--allowed-roots ()
+  "Return list of existing allowed Org directory roots."
+  (let ((roots nil))
+    (dolist (sym '(org-directory denote-directory))
+      (when (boundp sym)
+        (let ((dir (symbol-value sym)))
+          (when (and (stringp dir)
+                     (not (string-empty-p dir))
+                     (file-directory-p dir))
+            (push (file-truename dir) roots)))))
+    (nreverse roots)))
+
+(defun orgx-web-shell-validate-org-path (path)
+  "Validate that PATH is an allowed `.org' file and return its true path.
+Checks that PATH is a non-empty string ending in `.org', resolves
+symlinks via `file-truename', and verifies the target matches an active
+file from `orgx-web-shell-active-files' (or `orgx-web-task-files') or
+lies within `org-directory' or `denote-directory'."
+  (unless (and (stringp path) (not (string-empty-p (string-trim path))))
+    (user-error "Missing target file"))
+  (let* ((expanded (expand-file-name path))
+         (true-path (file-truename expanded)))
+    (unless (and (string-suffix-p ".org" expanded)
+                 (string-suffix-p ".org" true-path))
+      (user-error "Target must be an .org file: %s" path))
+    (let ((allowed-files
+           (delete-dups
+            (seq-map #'file-truename
+                     (append (orgx-web-shell-active-files)
+                             (seq-filter (lambda (f)
+                                           (and (stringp f)
+                                                (not (string-empty-p f))))
+                                         (and (boundp 'orgx-web-task-files)
+                                              orgx-web-task-files))))))
+          (allowed-roots (orgx-web-shell--allowed-roots)))
+      (unless (or (member true-path allowed-files)
+                  (seq-some (lambda (root)
+                              (file-in-directory-p true-path root))
+                            allowed-roots))
+        (user-error "Path is outside allowed Org roots: %s" path)))
+    true-path))
 
 (defun orgx-web-shell-recent (&optional session-id)
   "Return vector of recent capture records for SESSION-ID."
@@ -615,6 +644,8 @@ INCLUDE-AGENDA is non-nil, append variable `org-agenda-files'."
          (sid (plist-get ctx :session))
          (buf (plist-get ctx :buffer))
          (session (webx-shell-get-session shell sid))
+         (undo-file (with-current-buffer buf
+                      (car-safe (car-safe orgx-capture-shell-undo-ring))))
          (had-items (with-current-buffer buf
                       (and orgx-capture-shell-undo-ring t)))
          (msg (with-current-buffer buf (orgx-capture-shell--undo-last))))
@@ -624,8 +655,8 @@ INCLUDE-AGENDA is non-nil, append variable `org-agenda-files'."
       (webx-shell-append-output shell sid msg
                                 :kind (if had-items "output" "error")
                                 :status (if had-items "ready" "error")))
-    (when had-items
-      (orgx-web-tasks-invalidate nil t))
+    (when (and had-items (not orgx-web-tasks--hooks-installed))
+      (orgx-web-tasks-invalidate undo-file t))
     (list :ok (if had-items t :false)
           :message msg
           :session sid)))
@@ -649,9 +680,12 @@ FORM keys: `:title', `:body', `:template', `:file', `:headline'."
                (t raw-tpl)))
          (file (let ((f (plist-get form :file)))
                  (if (and (stringp f) (not (string-empty-p f)))
-                     (expand-file-name f)
+                     (orgx-web-shell-validate-org-path f)
                    (let ((cur (plist-get ctx :file)))
-                     (if (and cur (not (string-empty-p cur))) cur nil)))))
+                     (if (and cur (not (string-empty-p cur)))
+                         cur
+                       (with-current-buffer buf
+                         (car (orgx-capture-shell--resolve-target))))))))
          (headline (let ((h (plist-get form :headline)))
                      (if (stringp h) h (plist-get ctx :headline))))
          (body (or (plist-get form :body) "")))
@@ -671,7 +705,8 @@ FORM keys: `:title', `:body', `:template', `:file', `:headline'."
       (when session
         (orgx-web-shell--sync-session-state shell session buf 'success)
         (webx-shell-append-output shell sid msg :kind "output" :status "ready"))
-      (orgx-web-tasks-invalidate file t)
+      (unless orgx-web-tasks--hooks-installed
+        (orgx-web-tasks-invalidate file t))
       (list :ok t
             :message msg
             :session sid

@@ -37,14 +37,21 @@
   "Set the `webx-ws-hub' used for `tasks:updated' broadcasts to HUB."
   (setq orgx-web-tasks--hub hub))
 
-(defun orgx-web-tasks--normalize-title (text)
-  "Normalize heading or capture TEXT for session-capture matching."
+(defconst orgx-web-tasks--default-todo-regexp
+  "\\(?:TODO\\|NEXT\\|INPROGRESS\\|BLOCKED\\|WAITING\\|DONE\\|CANCELLED\\|CANCELED\\)"
+  "Fallback TODO keyword alternation for normalizing heading titles.")
+
+(defun orgx-web-tasks--normalize-title (text &optional todo-regexp)
+  "Normalize heading or capture TEXT for session-capture matching.
+Optional TODO-REGEXP overrides the default TODO keyword alternation."
   (let* ((trimmed (string-trim (or text "")))
-         (first-line (or (car (split-string trimmed "\n" t)) "")))
-    (string-trim
-     (replace-regexp-in-string
-      "\\`\\*+[ \t]+\\(?:\\(TODO\\|NEXT\\|INPROGRESS\\|BLOCKED\\|WAITING\\|DONE\\|CANCELLED\\|CANCELED\\)[ \t]+\\)?\\(?:\\[#[A-Z0-9]\\][ \t]+\\)?"
-      "" first-line))))
+         (first-line (or (car (split-string trimmed "\n" t)) ""))
+         (kw-re (if (and (stringp todo-regexp) (not (string-empty-p todo-regexp)))
+                    todo-regexp
+                  orgx-web-tasks--default-todo-regexp))
+         (prefix-re (format "\\`\\*+[ \t]+\\(?:\\(%s\\)[ \t]+\\)?\\(?:\\[#[A-Z0-9]\\][ \t]+\\)?"
+                            kw-re)))
+    (string-trim (replace-regexp-in-string prefix-re "" first-line))))
 
 (defun orgx-web-tasks-record-capture (file text)
   "Record TEXT captured into FILE for session-capture highlighting."
@@ -71,30 +78,23 @@
         (norm (orgx-web-tasks--normalize-title title)))
     (and entries
          (not (string-empty-p norm))
-         (seq-some (lambda (item)
-                     (or (string= item norm)
-                         (string-prefix-p item norm)
-                         (string-prefix-p norm item)))
-                   entries))))
+         (member norm entries))))
 
 (defun orgx-web-tasks-invalidate (&optional file broadcast)
   "Invalidate cached task tree for FILE (or all files when nil).
 When BROADCAST is non-nil and a WebSocket hub is attached, broadcast
 a `tasks:updated' message on topic \"tasks\"."
-  (if file
-      (let ((expanded (expand-file-name file)))
+  (let ((expanded (and file (expand-file-name file))))
+    (if expanded
         (map-delete orgx-web-tasks--cache expanded)
-        (when (and broadcast orgx-web-tasks--hub)
-          (webx-ws-broadcast
-           orgx-web-tasks--hub
-           "tasks"
-           (list :type "tasks:updated" :file expanded))))
-    (clrhash orgx-web-tasks--cache)
+      (clrhash orgx-web-tasks--cache))
     (when (and broadcast orgx-web-tasks--hub)
       (webx-ws-broadcast
        orgx-web-tasks--hub
        "tasks"
-       (list :type "tasks:updated")))))
+       (if expanded
+           (list :type "tasks:updated" :file expanded)
+         (list :type "tasks:updated"))))))
 
 (defun orgx-web-tasks--after-save ()
   "Invalidate task cache and notify subscribers when an Org file saves."
@@ -213,17 +213,10 @@ buffer string."
                                t
                              :false))))
 
-(defun orgx-web-tasks--parse-file (file)
-  "Parse FILE into (:tree VEC :todoKeywords VEC :mtime TIME :size SIZE)."
-  (let* ((expanded (expand-file-name file))
-         (attrs (file-attributes expanded))
-         (mtime (and attrs (file-attribute-modification-time attrs)))
-         (size (and attrs (file-attribute-size attrs)))
-         (source (with-temp-buffer
-                   (insert-file-contents expanded)
-                   (buffer-string)))
-         (tree nil)
-         (keywords nil))
+(defun orgx-web-tasks--parse-source (source file mtime size)
+  "Parse Org text SOURCE for FILE with MTIME and SIZE into a task tree plist."
+  (let ((keywords nil)
+        (tree nil))
     (with-temp-buffer
       (insert source)
       (delay-mode-hooks (org-mode))
@@ -232,16 +225,27 @@ buffer string."
         (setq tree
               (vconcat
                (seq-map (lambda (el)
-                          (orgx-web-tasks--headline-to-node el expanded nil source))
+                          (orgx-web-tasks--headline-to-node el file nil source))
                         (seq-filter (lambda (el)
                                       (eq (org-element-type el) 'headline))
                                     (org-element-contents ast)))))))
-    (list :file expanded
-          :fileName (file-name-nondirectory expanded)
+    (list :file file
+          :fileName (file-name-nondirectory file)
           :mtime mtime
           :size size
           :todoKeywords (vconcat keywords)
           :headings tree)))
+
+(defun orgx-web-tasks--parse-file (file)
+  "Parse FILE into (:tree VEC :todoKeywords VEC :mtime TIME :size SIZE)."
+  (let* ((expanded (expand-file-name file))
+         (attrs (file-attributes expanded))
+         (mtime (and attrs (file-attribute-modification-time attrs)))
+         (size (and attrs (file-attribute-size attrs)))
+         (source (with-temp-buffer
+                   (insert-file-contents expanded)
+                   (buffer-string))))
+    (orgx-web-tasks--parse-source source expanded mtime size)))
 
 (defun orgx-web-tasks-tree (file)
   "Return mtime-cached task tree plist for FILE, or nil if missing."
@@ -268,27 +272,8 @@ buffer string."
 (defun orgx-web-tasks--parse-buffer (buffer file)
   "Parse live BUFFER representing FILE into a task tree plist."
   (let ((source (with-current-buffer buffer
-                  (org-with-wide-buffer (buffer-string))))
-        (keywords nil)
-        (tree nil))
-    (with-temp-buffer
-      (insert source)
-      (delay-mode-hooks (org-mode))
-      (setq keywords (copy-sequence (or org-todo-keywords-1 '("TODO" "DONE"))))
-      (let ((ast (org-element-parse-buffer)))
-        (setq tree
-              (vconcat
-               (seq-map (lambda (el)
-                          (orgx-web-tasks--headline-to-node el file nil source))
-                        (seq-filter (lambda (el)
-                                      (eq (org-element-type el) 'headline))
-                                    (org-element-contents ast)))))))
-    (list :file file
-          :fileName (file-name-nondirectory file)
-          :mtime nil
-          :size (length source)
-          :todoKeywords (vconcat keywords)
-          :headings tree)))
+                  (org-with-wide-buffer (buffer-string)))))
+    (orgx-web-tasks--parse-source source file nil (length source))))
 
 (defun orgx-web-tasks--retag-node (file node)
   "Return a shallow copy of NODE with fresh `:sessionCaptured' for FILE."
@@ -322,15 +307,22 @@ buffer string."
         :todoKeywords (plist-get entry :todoKeywords)
         :headings (plist-get entry :headings)))
 
+(defun orgx-web-tasks--readable-files (files)
+  "Return deduplicated expanded paths for readable non-directory FILES."
+  (delete-dups
+   (seq-filter (lambda (f)
+                 (and (file-readable-p f)
+                      (not (file-directory-p f))))
+               (seq-map #'expand-file-name
+                        (seq-filter (lambda (f)
+                                      (and (stringp f)
+                                           (not (string-empty-p f))))
+                                    files)))))
+
 (cl-defun orgx-web-tasks-snapshot (files &key active-file active-headline)
   "Build JSON-encodable snapshot plist across FILES.
 ACTIVE-FILE and ACTIVE-HEADLINE record the current shell target."
-  (let* ((unique (delete-dups
-                  (seq-filter (lambda (f)
-                                (and (stringp f)
-                                     (file-readable-p f)
-                                     (not (file-directory-p f))))
-                              (seq-map #'expand-file-name files))))
+  (let* ((unique (orgx-web-tasks--readable-files files))
          (entries (delq nil
                         (seq-map (lambda (f)
                                    (when-let* ((tree (orgx-web-tasks-tree f)))
@@ -339,6 +331,41 @@ ACTIVE-FILE and ACTIVE-HEADLINE record the current shell target."
     (list :activeFile (or active-file "")
           :activeHeadline (or active-headline "")
           :files (vconcat entries))))
+
+(defun orgx-web-tasks--locate-heading (target-spec)
+  "Return buffer position of heading matching TARGET-SPEC, or nil.
+TARGET-SPEC is a plist accepting `:customId', `:orgId', `:pos', or
+`:headlinePath'."
+  (let ((custom-id (plist-get target-spec :customId))
+        (org-id (plist-get target-spec :orgId))
+        (pos (plist-get target-spec :pos))
+        (hl-path (plist-get target-spec :headlinePath))
+        (found nil))
+    (cond
+     ((and custom-id (not (string-empty-p custom-id)))
+      (org-map-entries
+       (lambda ()
+         (when (and (not found)
+                    (equal (org-entry-get nil "CUSTOM_ID") custom-id))
+           (setq found (point))))))
+     ((and org-id (not (string-empty-p org-id)))
+      (org-map-entries
+       (lambda ()
+         (when (and (not found)
+                    (equal (org-entry-get nil "ID") org-id))
+           (setq found (point))))))
+     ((and hl-path (not (string-empty-p hl-path)))
+      (org-map-entries
+       (lambda ()
+         (when (and (not found)
+                    (equal (mapconcat #'identity (org-get-outline-path t) "/")
+                           hl-path))
+           (setq found (point))))))
+     ((and (integerp pos) (> pos 0) (<= pos (point-max)))
+      (goto-char pos)
+      (when (org-at-heading-p)
+        (setq found (point)))))
+    found))
 
 (defun orgx-web-tasks-set-todo (file target-spec &optional new-state)
   "Set TODO state for heading identified by TARGET-SPEC in FILE.
@@ -349,63 +376,48 @@ or signals `user-error'."
   (let ((expanded (expand-file-name file)))
     (unless (file-readable-p expanded)
       (user-error "Org file not readable: %s" expanded))
-    (let* ((buf (or (get-file-buffer expanded)
-                    (find-file-noselect expanded t)))
-           (custom-id (plist-get target-spec :customId))
-           (org-id (plist-get target-spec :orgId))
-           (pos (plist-get target-spec :pos))
-           (hl-path (plist-get target-spec :headlinePath)))
-      (with-current-buffer buf
-        (unless (derived-mode-p 'org-mode)
-          (org-mode))
-        (save-excursion
-          (org-with-wide-buffer
-           (let ((found nil))
-             (cond
-              ((and custom-id (not (string-empty-p custom-id)))
-               (org-map-entries
-                (lambda ()
-                  (when (and (not found)
-                             (equal (org-entry-get nil "CUSTOM_ID") custom-id))
-                    (setq found (point))))))
-              ((and org-id (not (string-empty-p org-id)))
-               (org-map-entries
-                (lambda ()
-                  (when (and (not found)
-                             (equal (org-entry-get nil "ID") org-id))
-                    (setq found (point))))))
-              ((and hl-path (not (string-empty-p hl-path)))
-               (org-map-entries
-                (lambda ()
-                  (when (and (not found)
-                             (equal (mapconcat #'identity (org-get-outline-path t) "/")
-                                    hl-path))
-                    (setq found (point))))))
-              ((and (integerp pos) (> pos 0) (<= pos (point-max)))
-               (goto-char pos)
-               (when (org-at-heading-p)
-                 (setq found (point)))))
-             (unless found
-               (user-error "Heading not found in %s" (file-name-nondirectory expanded)))
-             (goto-char found)
-             (org-back-to-heading t)
-             (let ((arg (if (and (stringp new-state) (not (string-empty-p new-state)))
-                            new-state
-                          nil)))
-               (if arg
-                   (org-todo arg)
-                 (org-todo)))
-             (let* ((todo (or (org-get-todo-state) ""))
-                    (title (org-get-heading t t t t))
-                    (path (mapconcat #'identity (org-get-outline-path t) "/")))
-               (save-buffer)
-               (orgx-web-tasks-invalidate expanded t)
-               (logx-info :cat 'orgx-web :msg "Updated task TODO state"
-                          :file expanded :title title :todo todo)
-               (list :file expanded
-                     :title title
-                     :todo todo
-                     :headlinePath path)))))))))
+    (let ((already-open (get-file-buffer expanded)))
+      (when (and already-open (buffer-modified-p already-open))
+        (user-error "Buffer has unsaved edits: %s" expanded))
+      (let* ((buf (or already-open (find-file-noselect expanded t)))
+             (opened-here (not already-open)))
+        (unwind-protect
+            (with-current-buffer buf
+              (unless (derived-mode-p 'org-mode)
+                (org-mode))
+              (save-excursion
+                (org-with-wide-buffer
+                 (let ((found (orgx-web-tasks--locate-heading target-spec)))
+                   (unless found
+                     (user-error "Heading not found in %s"
+                                 (file-name-nondirectory expanded)))
+                   (goto-char found)
+                   (org-back-to-heading t)
+                   (let ((arg (and (stringp new-state)
+                                   (not (string-empty-p new-state))
+                                   new-state)))
+                     (when (and arg (not (member arg org-todo-keywords-1)))
+                       (user-error "Unknown TODO keyword: %s" arg))
+                     (let ((org-use-fast-todo-selection nil)
+                           (org-log-done nil))
+                       (if arg
+                           (org-todo arg)
+                         (org-todo))))
+                   (let* ((todo (or (org-get-todo-state) ""))
+                          (title (org-get-heading t t t t))
+                          (path (mapconcat #'identity (org-get-outline-path t) "/")))
+                     (save-buffer)
+                     (unless orgx-web-tasks--hooks-installed
+                       (orgx-web-tasks-invalidate expanded t))
+                     (logx-info :cat 'orgx-web :msg "Updated task TODO state"
+                                :file expanded :title title :todo todo)
+                     (list :file expanded
+                           :title title
+                           :todo todo
+                           :headlinePath path))))))
+          (when (and opened-here (buffer-live-p buf))
+            (with-current-buffer buf (set-buffer-modified-p nil))
+            (kill-buffer buf)))))))
 
 (provide 'orgx-web-tasks)
 
