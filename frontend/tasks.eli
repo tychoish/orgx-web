@@ -1,5 +1,13 @@
 (module orgx.tasks
-  (defun nodeMatches (node filter query)
+  (defun isDoneNode (node)
+    (let ((todoType (or (get node :todoType) ""))
+          (todo (js-call (or (get node :todo) "") :toUpperCase)))
+      (or (= todoType "done")
+          (= todo "DONE")
+          (= todo "CANCELLED")
+          (= todo "CANCELED"))))
+
+  (defun nodeMatches (node filter query hideDone)
     (let* ((f (or filter "all"))
            (q (js-call (js-call (or query "") :trim) :toLowerCase))
            (todo (or (get node :todo) ""))
@@ -7,6 +15,9 @@
            (body (or (get node :body) ""))
            (tags (or (get node :tags) (js-array)))
            (captured (not (not (get node :sessionCaptured))))
+           (doneOk (if (and hideDone (not (= f "DONE")))
+                     (not (isDoneNode node))
+                     t))
            (filterOk
              (cond
                ((= f "all") t)
@@ -15,16 +26,16 @@
            (tagText (js-call tags :join " "))
            (haystack (js-call (str todo " " title " " body " " tagText) :toLowerCase))
            (queryOk (or (= q "") (>= (js-call haystack :indexOf q) 0))))
-      (and filterOk queryOk)))
+      (and doneOk filterOk queryOk)))
 
-  (defun filterTree (nodes filter query)
+  (defun filterTree (nodes filter query hideDone)
     (let ((result (js-array))
           (idx 0)
           (list (or nodes (js-array))))
       (while (< idx (js-length list))
         (let* ((node (aref list idx))
-               (children (filterTree (get node :children) filter query))
-               (selfOk (nodeMatches node filter query)))
+               (children (filterTree (get node :children) filter query hideDone))
+               (selfOk (nodeMatches node filter query hideDone)))
           (when (or selfOk (> (js-length children) 0))
             (js-call result :push
               (js-call globalThis.Object :assign (js-object) node
@@ -197,15 +208,6 @@
         (setq i (1+ i)))
       wrap))
 
-  (defun levelStars (level)
-    (let ((n (if (and level (> level 0)) level 1))
-          (out "")
-          (i 0))
-      (while (< i (js-call globalThis.Math :min n 6))
-        (setq out (str out "*"))
-        (setq i (1+ i)))
-      out))
-
   (defun renderNode (doc elFn node depth collapseStore handlers forceExpand denotePrefix)
     (let* ((children (or (get node :children) (js-array)))
            (hasChildren (> (js-length children) 0))
@@ -228,12 +230,11 @@
            (indent (str (+ 8 (* depth 16)) "px"))
            (toggle (funcall elFn doc "button" "ox-node-toggle"
                      (if expandable (if open "▾" "▸") "·")))
-           (stars (funcall elFn doc "span" "ox-node-stars" (levelStars level)))
            (childBox nil)
            (detailsBox nil)
            (todo (or (get node :todo) ""))
            (tags (or (get node :tags) (js-array)))
-           (targetBtn (funcall elFn doc "button" "ox-target-btn" "Target")))
+           (targetBtn (funcall elFn doc "button" "ox-target-btn" "◎")))
       (js-call wrap :setAttribute "data-level" (str (js-call globalThis.Math :min (js-call globalThis.Math :max level 1) 6)))
       (js-call (get row :style) :setProperty "padding-left" indent)
       (put toggle :type "button")
@@ -245,8 +246,6 @@
           (put toggle :disabled t)
           (js-call toggle :setAttribute "aria-hidden" "true")))
       (js-call row :appendChild toggle)
-      (js-call stars :setAttribute "aria-hidden" "true")
-      (js-call row :appendChild stars)
       (when (> (js-length todo) 0)
         (let ((badge (funcall elFn doc "button" "ox-todo-badge" todo)))
           (put badge :type "button")
@@ -265,6 +264,8 @@
           (js-call row :appendChild (funcall elFn doc "span" "ox-tag" (str ":" (aref tags ti) ":")))
           (setq ti (1+ ti))))
       (put targetBtn :type "button")
+      (js-call targetBtn :setAttribute "aria-label" "Set as capture target")
+      (js-call targetBtn :setAttribute "title" "Set as capture target")
       (js-call targetBtn :addEventListener "click"
         (lambda ()
           (when (and handlers (get handlers :onTarget))
@@ -311,6 +312,7 @@
              (denotePrefix (or (and handlers (get handlers :denotePrefix))
                                (and snapshot (get snapshot :denotePrefix))
                                ""))
+             (hideDone (not (not (and handlers (get handlers :hideDone)))))
              (f (or filter "all"))
              (q (js-call (or query "") :trim))
              (forceExpand (or (not (= f "all")) (not (= q ""))))
@@ -319,7 +321,7 @@
              (rendered 0))
         (while (< fi (js-length files))
           (let* ((file (aref files fi))
-                 (headings (filterTree (get file :headings) f q)))
+                 (headings (filterTree (get file :headings) f q hideDone)))
             (when (> (js-length headings) 0)
               (let ((group (funcall elFn doc "div" "ox-file-group" nil))
                     (header (funcall elFn doc "div" "ox-file-header"
@@ -337,4 +339,4 @@
           (js-call container :appendChild
             (funcall elFn doc "div" "ox-node-body" "No matching headings found."))))))
 
-  (export nodeMatches filterTree renderTaskExplorer appendOrgTextWithLinks resolveOrgLinkHref))
+  (export isDoneNode nodeMatches filterTree renderTaskExplorer appendOrgTextWithLinks resolveOrgLinkHref))

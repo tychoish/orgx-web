@@ -60,6 +60,8 @@
        (should (string-search "Source+Serif+4" (webx-response-body html)))
        (should (string-search ">c.</span>" (webx-response-body html)))
        (should (string-search "data-ox-denote-prefix=" (webx-response-body html)))
+       (should (string-search "ox-commander" (webx-response-body html)))
+       (should (string-search "ox-commander-preview" (webx-response-body html)))
        (should-not (string-match-p "ox-chip-bar" (webx-response-body html))))
      (let* ((resp (webx-dispatch routes
                                  (webx-request-create :method 'GET :path "/api/tasks"

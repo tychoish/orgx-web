@@ -6,7 +6,8 @@ import {
   setActiveSession,
   renderCompletions,
   handleWsEvent,
-  submitCaptureForm
+  submitCaptureForm,
+  buildCommanderItems
 } from "../../assets/dist/capture-app.mjs";
 import {
   nodeMatches,
@@ -481,7 +482,28 @@ test("appendOrgTextWithLinks renders safe Org, Denote, internal links, and inlin
   expect(unresolved.getAttribute("title")).toContain("denote-web not available");
 });
 
-test("renderTaskExplorer sets data-level and renders level stars", () => {
+test("filterTree hides DONE and cancelled tasks when hideDone is true", () => {
+  const tree = [
+    {
+      title: "Project",
+      todo: "",
+      tags: [],
+      body: "",
+      children: [
+        { title: "Open task", todo: "TODO", todoType: "todo", tags: [], body: "", children: [] },
+        { title: "Finished task", todo: "DONE", todoType: "done", tags: [], body: "", children: [] },
+        { title: "Cancelled task", todo: "CANCELLED", todoType: "done", tags: [], body: "", children: [] }
+      ]
+    }
+  ];
+  const visible = filterTree(tree, "all", "", true);
+  expect(visible.length).toBe(1);
+  expect(visible[0].children.map((c) => c.title)).toEqual(["Open task"]);
+  const withDone = filterTree(tree, "all", "", false);
+  expect(withDone[0].children.length).toBe(3);
+});
+
+test("renderTaskExplorer sets data-level, omits stars, and uses target icon button", () => {
   const doc = makeFakeDoc();
   const container = makeFakeElement("div");
   const snapshot = {
@@ -509,9 +531,49 @@ test("renderTaskExplorer sets data-level and renders level stars", () => {
   renderTaskExplorer(doc, container, snapshot, "all", "", null, {});
   const rootNode = container.children[0].children[1];
   expect(rootNode.getAttribute("data-level")).toBe("1");
-  expect(rootNode.children[0].children[1].className).toBe("ox-node-stars");
-  expect(rootNode.children[0].children[1].textContent).toBe("*");
+  expect(rootNode.children[0].children.some((c) => c.className === "ox-node-stars")).toBe(false);
+  const targetBtn = rootNode.children[0].children.find((c) => c.className === "ox-target-btn");
+  expect(targetBtn.textContent).toBe("◎");
+  expect(targetBtn.getAttribute("aria-label")).toBe("Set as capture target");
   const childNode = rootNode.children[1].children[0];
   expect(childNode.getAttribute("data-level")).toBe("2");
-  expect(childNode.children[0].children[1].textContent).toBe("**");
+});
+
+test("buildCommanderItems includes shells, templates, commands, and flattened targets", () => {
+  const state = initialState();
+  state.session = "s1";
+  state.sessions = [
+    { id: "s1", title: "inbox-shell", fileName: "inbox.org", headline: "Inbox", template: "task", count: 3 }
+  ];
+  state.templates = [{ value: "note", label: "Note", description: "Quick note" }];
+  state.recent = [{ title: "Last captured item" }];
+  state.snapshot = {
+    files: [
+      {
+        file: "/tmp/inbox.org",
+        fileName: "inbox.org",
+        headings: [
+          {
+            title: "Inbox",
+            headlinePath: "Inbox",
+            todo: "",
+            tags: ["home"],
+            body: "Parent body",
+            children: [
+              { title: "Subtask", headlinePath: "Inbox/Subtask", todo: "TODO", tags: [], body: "Detail", children: [] }
+            ]
+          }
+        ]
+      }
+    ]
+  };
+  const items = buildCommanderItems(state);
+  expect(items.some((i) => i.kind === "shell" && i.sessionId === "s1" && i.meta === "active")).toBe(true);
+  expect(items.some((i) => i.kind === "action" && i.command === "/new")).toBe(true);
+  expect(items.some((i) => i.kind === "template" && i.command === "/template note")).toBe(true);
+  const undo = items.find((i) => i.id === "cmd:undo");
+  expect(undo.preview).toContain("Last captured item");
+  expect(items.some((i) => i.command === "/escape" || i.command === "/capture")).toBe(false);
+  const targets = items.filter((i) => i.kind === "target");
+  expect(targets.map((t) => t.label)).toEqual(["inbox.org:Inbox", "inbox.org:Inbox/Subtask"]);
 });

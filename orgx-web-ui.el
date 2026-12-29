@@ -46,18 +46,27 @@
     (".webx-header-controls"
      (flex . "1 1 auto") (min-width . "0") (justify-content . "flex-end"))
     (".ox-target-pill"
-     (display . "block") (flex . "0 1 auto") (min-width . "0")
-     (max-width . "100%")
+     (display . "inline-flex") (align-items . "center") (gap . "3px")
+     (flex . "0 1 auto") (min-width . "0") (max-width . "100%")
      (overflow . "hidden") (text-overflow . "ellipsis") (white-space . "nowrap")
      (padding . "5px 10px") (background . "var(--bg-panel)")
      (border-radius . "6px")
      (font-family . "var(--font-mono)") (font-size . "12px"))
+    (".ox-target-pill .ox-link,.ox-target-pill .ox-link-file,.ox-target-pill .ox-link-internal"
+     (white-space . "nowrap"))
     (".ox-ws-badge"
-     (flex . "0 0 auto") (padding . "3px 8px")
-     (font-family . "var(--font-mono)"))
+     (flex . "0 0 auto") (display . "inline-flex") (align-items . "center")
+     (gap . "5px") (padding . "3px 9px")
+     (font-family . "var(--font-mono)") (font-size . "11px"))
+    (".ox-ws-badge::before"
+     (content . "''") (width . "6px") (height . "6px")
+     (border-radius . "999px") (background . "currentColor"))
     (".ox-ws-badge[data-state=open]"
      (color . "var(--success)") (border-color . "var(--success)")
-     (background . "var(--bg-panel)"))
+     (background . "var(--bg-main)"))
+    (".ox-ws-badge[data-state=closed],.ox-ws-badge[data-state=error]"
+     (color . "var(--danger)") (border-color . "var(--danger)")
+     (background . "var(--bg-main)"))
     (".ox-desktop-only" (display . "none"))
     (".ox-nav"
      (display . "grid") (grid-template-columns . "repeat(4,1fr)")
@@ -215,11 +224,6 @@
      (border-left . "1px solid var(--border)"))
     (".ox-node[data-level=\"4\"] > .ox-node-row .ox-node-title,.ox-node[data-level=\"5\"] > .ox-node-row .ox-node-title,.ox-node[data-level=\"6\"] > .ox-node-row .ox-node-title"
      (font-size . "14.5px") (font-weight . "400") (color . "var(--fg-muted)"))
-    (".ox-node-stars"
-     (flex . "0 0 auto") (font-family . "var(--font-mono)")
-     (font-size . "11px") (color . "var(--fg-muted)") (user-select . "none"))
-    (".ox-node[data-level=\"1\"] > .ox-node-row .ox-node-stars"
-     (color . "var(--accent)") (font-weight . "700"))
     (".ox-node-row"
      (display . "flex") (align-items . "center") (gap . "6px")
      (padding . "6px 10px") (min-height . "var(--tap-min)")
@@ -237,9 +241,11 @@
     (".ox-node-toggle:disabled"
      (cursor . "default"))
     (".ox-todo-badge"
-     (padding . "2px 7px") (border-radius . "4px")
-     (border . "1px solid var(--border)")
-     (background . "var(--bg-panel)") (color . "var(--fg-main)")
+     (display . "inline-flex") (align-items . "center") (justify-content . "center")
+     (flex . "0 0 auto") (min-height . "22px") (height . "22px")
+     (padding . "0 7px") (line-height . "1") (white-space . "nowrap")
+     (border-radius . "4px") (border . "1px solid var(--border)")
+     (background . "var(--bg-main)") (color . "var(--fg-main)")
      (font-family . "var(--font-mono)") (font-size . "11px")
      (font-weight . "700") (cursor . "pointer"))
     (".ox-todo-badge[data-todo=DONE]"
@@ -264,12 +270,14 @@
      (display . "inline-flex") (align-items . "center") (gap . "4px")
      (margin-inline-start . "4px") (vertical-align . "middle"))
     (".ox-target-btn"
-     (min-height . "32px") (padding . "4px 9px") (border-radius . "6px")
-     (border . "1px solid var(--border)") (background . "var(--bg-main)")
-     (color . "var(--fg-main)") (font-family . "var(--font-ui)")
-     (font-size . "12px") (font-weight . "600") (cursor . "pointer")
+     (display . "inline-flex") (align-items . "center") (justify-content . "center")
+     (flex . "0 0 auto") (min-width . "30px") (min-height . "30px")
+     (width . "30px") (height . "30px") (padding . "0")
+     (border-radius . "6px") (border . "1px solid transparent")
+     (background . "transparent") (color . "var(--fg-muted)")
+     (font-size . "15px") (line-height . "1") (cursor . "pointer")
      (transition . "background-color 120ms ease,border-color 120ms ease,color 120ms ease"))
-    (".ox-target-btn:hover"
+    (".ox-target-btn:hover,.ox-target-btn:focus-visible"
      (background . "var(--bg-tint)") (border-color . "var(--accent)")
      (color . "var(--accent)"))
     (".ox-node-body"
@@ -280,13 +288,18 @@
     (".ox-drawer"
      (padding . "6px 12px") (margin . "4px 12px 8px 40px")
      (border . "1px solid var(--border)") (border-radius . "6px")
-     (background . "var(--bg-panel)") (font-size . "12px")
-     (font-family . "var(--font-mono)"))
+     (background . "var(--bg-main)") (color . "var(--fg-main)")
+     (font-size . "12px") (font-family . "var(--font-mono)"))
+    (".ox-drawer pre"
+     (background . "transparent") (border . "0") (border-radius . "0")
+     (padding . "6px 0 2px") (margin . "0")
+     (font-size . "12px") (line-height . "1.5")
+     (white-space . "pre-wrap") (overflow-wrap . "anywhere"))
     (".ox-drawer summary"
      (cursor . "pointer") (font-weight . "600") (color . "var(--fg-muted)"))
     (".ox-drawer dl"
      (display . "grid") (grid-template-columns . "max-content minmax(0,1fr)")
-     (gap . "4px 10px") (margin . "8px 0 0"))
+     (gap . "4px 10px") (margin . "6px 0 0"))
     (".ox-drawer dt" (color . "var(--fg-muted)"))
     (".ox-drawer dd" (margin . "0") (overflow-wrap . "anywhere"))
     (".ox-form-header"
@@ -323,6 +336,46 @@
      (border-color . "var(--border-strong)"))
     (".ox-session-card[aria-current=true]"
      (border-color . "var(--accent)") (background . "var(--bg-tint)"))
+    (".ox-cmd-item"
+     (display . "flex") (align-items . "center") (gap . "8px")
+     (width . "100%") (min-height . "38px") (padding . "7px 10px")
+     (border . "1px solid transparent") (border-radius . "6px")
+     (background . "transparent") (color . "var(--fg-main)")
+     (font-family . "var(--font-ui)") (font-size . "14px")
+     (text-align . "left") (cursor . "pointer"))
+    (".ox-cmd-item:hover"
+     (background . "var(--bg-panel)"))
+    (".ox-cmd-kind"
+     (flex . "0 0 auto") (font-family . "var(--font-mono)")
+     (font-size . "10px") (font-weight . "700")
+     (text-transform . "uppercase") (letter-spacing . "0.04em")
+     (padding . "2px 6px") (border-radius . "4px")
+     (border . "1px solid var(--border)")
+     (background . "var(--bg-panel)") (color . "var(--fg-muted)"))
+    (".ox-cmd-label"
+     (flex . "1 1 auto") (min-width . "0") (overflow . "hidden")
+     (text-overflow . "ellipsis") (white-space . "nowrap"))
+    (".ox-cmd-meta"
+     (flex . "0 0 auto") (font-family . "var(--font-mono)")
+     (font-size . "11px") (color . "var(--fg-muted)")
+     (max-width . "40%") (overflow . "hidden")
+     (text-overflow . "ellipsis") (white-space . "nowrap"))
+    (".ox-cmd-preview-kind"
+     (display . "inline-block") (font-family . "var(--font-mono)")
+     (font-size . "11px") (font-weight . "700")
+     (text-transform . "uppercase") (letter-spacing . "0.04em")
+     (color . "var(--accent)") (margin-bottom . "6px"))
+    (".ox-cmd-preview-title"
+     (margin . "0 0 8px") (font-size . "16px") (font-weight . "700")
+     (color . "var(--fg-main)") (overflow-wrap . "anywhere"))
+    (".ox-cmd-preview-body"
+     (font-family . "var(--font-mono)") (font-size . "12px")
+     (line-height . "1.55") (color . "var(--fg-main)")
+     (white-space . "pre-wrap") (overflow-wrap . "anywhere")
+     (padding . "8px 10px") (border-radius . "6px")
+     (border . "1px solid var(--border)") (background . "var(--bg-main)"))
+    (".ox-cmd-preview-hint"
+     (margin-top . "10px") (font-size . "12px") (color . "var(--fg-muted)"))
     ("@media (max-width: 767px)"
      (".ox-commands-menu" (display . "inline-block") (max-width . "none"))
      (".ox-commands-menu > .webx-popup-menu-list"
@@ -399,6 +452,12 @@ INITIAL-CONTEXT is an optional plist with `:file', `:headline',
               `((div ((id . "ox-target-pill") (class . "webx-pill ox-target-pill")
                       (title . "Active capture target"))
                      ,pill)
+                (button ((id . "ox-commander-trigger") (type . "button")
+                         (class . "webx-btn webx-btn--secondary")
+                         (aria-label . "Open command palette")
+                         (title . "Switch shell, target, template, or command (Ctrl / ⌘ K)"))
+                        ,@(webx-control-content "⌕" "Find")
+                        (kbd ((class . "webx-keyboard-hint")) "⌘K"))
                 (button ((id . "ox-open-sessions-btn") (type . "button")
                          (class . "webx-btn webx-btn--secondary ox-desktop-only")
                          (aria-controls . "ox-sessions-pane")
@@ -408,8 +467,9 @@ INITIAL-CONTEXT is an optional plist with `:file', `:headline',
                         ,@(webx-control-content "☰" "Shells"))
                 ,(webx-display-menu :id "ox-display" :label "Display" :icon "◐")
                 (span ((id . "ox-ws-badge") (class . "webx-badge ox-ws-badge")
-                       (data-state . "connecting"))
-                      "connecting")))
+                       (data-state . "connecting")
+                       (title . "Live sync status: connecting"))
+                      "Connecting")))
             (nav ((class . "ox-nav") (aria-label . "Views"))
                  (button ((type . "button") (data-webx-tab . "shell")
                           (aria-current . "page"))
@@ -493,7 +553,12 @@ INITIAL-CONTEXT is an optional plist with `:file', `:headline',
                                     (button ((type . "button") (class . "webx-chip ox-chip")
                                              (data-ox-filter . "captured")
                                              (aria-pressed . "false"))
-                                            "Session Captures")))
+                                            "Session Captures")
+                                    (button ((id . "ox-hide-done") (type . "button")
+                                             (class . "webx-chip ox-chip")
+                                             (aria-pressed . "false")
+                                             (title . "Hide DONE and cancelled tasks"))
+                                            "Hide DONE")))
                           (div ((id . "ox-tasks-tree") (class . "ox-tasks-tree"))
                                ""))
                  (section ((class . "ox-pane") (data-webx-panel . "form")
@@ -542,7 +607,12 @@ INITIAL-CONTEXT is an optional plist with `:file', `:headline',
                                         (aria-label . "Close capture shells"))
                                        "Close"))
                           (div ((id . "ox-sessions-list") (class . "ox-sessions-list"))
-                               ""))))))))
+                               "")))
+            ,(webx-command-menu
+              :id "ox-commander"
+              :title "Switch shell, target, template, or command..."
+              :search-label "Capture command palette"
+              :preview t))))))
 
 (provide 'orgx-web-ui)
 
