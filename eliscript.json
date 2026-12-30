@@ -2,6 +2,7 @@
   "sourceRoot": "frontend",
   "entries": [
     "capture-app.eli",
+    "org-render.eli",
     "tasks.eli",
     "form.eli"
   ],

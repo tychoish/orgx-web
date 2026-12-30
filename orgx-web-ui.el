@@ -12,6 +12,7 @@
 
 ;;; Code:
 
+(require 'orgx-web-paths)
 (require 'webx-apps)
 (require 'webx-css)
 (require 'webx-dom)
@@ -66,20 +67,15 @@
     (".ox-desktop-only" (display . "none"))
     (".ox-nav"
      (display . "grid") (grid-template-columns . "repeat(4,1fr)")
-     (gap . "4px") (padding . "6px 8px")
+     (gap . "4px") (padding . "4px 8px")
      (background . "var(--bg-main)")
      (border-bottom . "1px solid var(--border)")
      (flex . "0 0 auto"))
-    (".ox-nav button"
-     (min-height . "var(--tap-min)") (border-radius . "var(--radius-control, 6px)")
-     (border . "1px solid var(--border)")
-     (background . "var(--bg-main)") (color . "var(--fg-main)")
-     (font-family . "var(--font-ui)") (font-size . "14px") (font-weight . "600")
-     (cursor . "pointer")
-     (transition . "background-color 120ms ease,border-color 120ms ease,color 120ms ease"))
-    (".ox-nav button:hover:not(:disabled)"
-     (background . "var(--bg-panel)") (border-color . "var(--border-strong)"))
-    (".ox-nav button[aria-current=page]"
+    (".ox-nav .webx-tab"
+     (width . "100%") (border-radius . "var(--radius-control, 6px)")
+     (border . "1px solid var(--border)") (font-size . "14px")
+     (font-weight . "600"))
+    (".ox-nav .webx-tab[aria-selected=true],.ox-nav .webx-tab[aria-current=page]"
      (background . "var(--bg-tint)") (border-color . "var(--accent)")
      (color . "var(--accent)"))
     (".ox-workbench"
@@ -185,7 +181,10 @@
      (flex . "1 1 auto") (min-width . "0") (min-height . "40px")
      (padding . "6px 10px") (font-size . "16px"))
     (".ox-tasks-filters"
-     (display . "flex") (gap . "6px") (overflow-x . "auto"))
+     (display . "flex") (gap . "6px") (align-items . "center")
+     (overflow-x . "auto") (min-width . "0"))
+    (".ox-tasks-filters .webx-chips"
+     (flex . "0 0 auto") (overflow-x . "visible"))
     (".ox-tasks-tree"
      (flex . "1 1 auto") (min-height . "0") (overflow-y . "auto")
      (padding . "12px"))
@@ -408,10 +407,11 @@
 
 (defun orgx-web-ui-denote-prefix ()
   "Return the active `denote-web' mount prefix, or empty string."
-  (or (when-let* ((app (webx-apps-get 'denote)))
-        (and (webx-app-enabled-p app)
-             (webx-app-prefix app)))
-      ""))
+  (orgx-web-paths-app-prefix 'denote))
+
+(defun orgx-web-ui-agenda-prefix ()
+  "Return the active `orgx-agenda' mount prefix, or empty string."
+  (orgx-web-paths-app-prefix 'orgx-agenda))
 
 (defun orgx-web-ui-page (prefix &optional initial-context)
   "Render the HTML5 shell page for Orgx Capture Web mounted at PREFIX.
@@ -425,10 +425,23 @@ INITIAL-CONTEXT is an optional plist with `:file', `:headline',
          (hl (or (plist-get initial-context :headline) ""))
          (tpl (or (plist-get initial-context :template) "task"))
          (denote-prefix (orgx-web-ui-denote-prefix))
+         (agenda-prefix (orgx-web-ui-agenda-prefix))
          (pill (format "%s%s [%s]"
                        file-name
                        (if (string-empty-p hl) "" (concat ":" hl))
-                       tpl)))
+                       tpl))
+         (sibling-links
+          (delq nil
+                (list (when (not (string-empty-p agenda-prefix))
+                        `(a ((class . "webx-header-link")
+                             (href . ,(concat agenda-prefix "/"))
+                             (title . "Open Org Agenda"))
+                            ,@(webx-control-content "◷" "Agenda")))
+                      (when (not (string-empty-p denote-prefix))
+                        `(a ((class . "webx-header-link")
+                             (href . ,(concat denote-prefix "/"))
+                             (title . "Open Denote Notes"))
+                            ,@(webx-control-content "▤" "Denote")))))))
     (webx-dom-render
      (webx-dom-page
       :title "Orgx Capture"
@@ -437,7 +450,8 @@ INITIAL-CONTEXT is an optional plist with `:file', `:headline',
       :styles (list (webx-view-stylesheet) (orgx-web-ui-styles))
       :scripts (list (concat base "/static/capture-app.mjs"))
       :body-attrs `((data-ox-prefix . ,base)
-                    (data-ox-denote-prefix . ,denote-prefix))
+                    (data-ox-denote-prefix . ,denote-prefix)
+                    (data-ox-agenda-prefix . ,agenda-prefix))
       :body
       `(div ((id . "ox-app") (data-font . "serif") (data-controls-display . "both"))
             ,(webx-brand-header
@@ -445,37 +459,38 @@ INITIAL-CONTEXT is an optional plist with `:file', `:headline',
               :wordmark "capture"
               :href (concat base "/")
               :controls
-              `((div ((id . "ox-target-pill") (class . "webx-pill ox-target-pill")
-                      (title . "Active capture target"))
-                     ,pill)
-                (button ((id . "ox-commander-trigger") (type . "button")
-                         (class . "webx-btn webx-btn--secondary")
-                         (aria-label . "Open command palette")
-                         (title . "Switch shell, target, template, or command (Ctrl / ⌘ K)"))
-                        ,@(webx-control-content "⌕" "Find")
-                        (kbd ((class . "webx-keyboard-hint")) "⌘K"))
-                (button ((id . "ox-open-sessions-btn") (type . "button")
-                         (class . "webx-btn webx-btn--secondary ox-desktop-only")
-                         (aria-controls . "ox-sessions-pane")
-                         (aria-expanded . "false")
-                         (aria-label . "Capture shells")
-                         (title . "Open capture shells"))
-                        ,@(webx-control-content "☰" "Shells"))
-                ,(webx-display-menu :id "ox-display" :label "Display" :icon "◐")
-                (span ((id . "ox-ws-badge") (class . "webx-badge ox-ws-badge")
-                       (data-state . "connecting")
-                       (title . "Live sync status: connecting"))
-                      "Connecting")))
-            (nav ((class . "ox-nav") (aria-label . "Views"))
-                 (button ((type . "button") (data-webx-tab . "shell")
-                          (aria-current . "page"))
-                         "Shell")
-                 (button ((type . "button") (data-webx-tab . "tasks"))
-                         "Tasks")
-                 (button ((type . "button") (data-webx-tab . "form"))
-                         "Form")
-                 (button ((type . "button") (data-webx-tab . "sessions"))
-                         "Shells"))
+              (append
+               `((div ((id . "ox-target-pill") (class . "webx-pill ox-target-pill")
+                       (title . "Active capture target"))
+                      ,pill))
+               sibling-links
+               `((button ((id . "ox-commander-trigger") (type . "button")
+                          (class . "webx-btn webx-btn--secondary")
+                          (aria-label . "Open command palette")
+                          (title . "Switch shell, target, template, or command (Ctrl / ⌘ K)"))
+                         ,@(webx-control-content "⌕" "Find")
+                         (kbd ((class . "webx-keyboard-hint")) "⌘K"))
+                 (button ((id . "ox-open-sessions-btn") (type . "button")
+                          (class . "webx-btn webx-btn--secondary ox-desktop-only")
+                          (aria-controls . "ox-sessions-pane")
+                          (aria-expanded . "false")
+                          (aria-label . "Capture shells")
+                          (title . "Open capture shells"))
+                         ,@(webx-control-content "☰" "Shells"))
+                 ,(webx-display-menu :id "ox-display" :label "Display" :icon "◐")
+                 (span ((id . "ox-ws-badge") (class . "webx-badge ox-ws-badge")
+                        (data-state . "connecting")
+                        (title . "Live sync status: connecting"))
+                       "Connecting"))))
+            ,(webx-tab-bar
+              :id "ox-nav"
+              :label "Views"
+              :class "ox-nav"
+              :scrollable nil
+              :items '((:id "shell" :label "Shell" :active t)
+                       (:id "tasks" :label "Tasks")
+                       (:id "form" :label "Form")
+                       (:id "sessions" :label "Shells")))
             (div ((class . "ox-workbench"))
                  (section ((class . "ox-pane") (data-webx-panel . "shell")
                            (aria-label . "Capture Shell"))
@@ -486,29 +501,17 @@ INITIAL-CONTEXT is an optional plist with `:file', `:headline',
                                 (aria-label . "Slash command completions"))
                                "")
                           (form ((id . "ox-shell-form") (class . "ox-composer"))
-                                (details ((id . "ox-commands-menu")
-                                          (class . "webx-popup-menu ox-commands-menu"))
-                                         (summary ((class . "webx-popup-menu-trigger ox-commands-trigger")
-                                                   (aria-label . "Commands")
-                                                   (title . "Slash commands"))
-                                                  (span ((class . "webx-icon") (aria-hidden . "true")) "/")
-                                                  (span ((class . "ox-commands-label")) "Cmds"))
-                                         (ul ((id . "ox-commands-menu-menu")
-                                              (class . "webx-popup-menu-list")
-                                              (role . "menu")
-                                              (aria-label . "Quick commands"))
-                                             ,@(seq-map
-                                                (lambda (item)
-                                                  `(li ((role . "none") (class . "webx-popup-menu-entry"))
-                                                       (button ((type . "button")
-                                                                (class . "webx-popup-menu-item")
-                                                                (role . "menuitem")
-                                                                (data-value . ,(plist-get item :value)))
-                                                               (span ((class . "webx-popup-menu-label"))
-                                                                     ,(plist-get item :label))
-                                                               (span ((class . "webx-popup-menu-desc"))
-                                                                     ,(plist-get item :description)))))
-                                                (orgx-web-ui-command-items))))
+                                ,(let ((menu (webx-popup-menu
+                                              :id "ox-commands-menu"
+                                              :label "Cmds"
+                                              :menu-label "Quick commands"
+                                              :trigger-class "ox-commands-trigger"
+                                              :items (orgx-web-ui-command-items))))
+                                   (list (car menu)
+                                         (cons (cons 'class "webx-popup-menu ox-commands-menu")
+                                               (assq-delete-all 'class (cadr menu)))
+                                         (caddr menu)
+                                         (cadddr menu)))
                                 (input ((id . "ox-shell-input") (type . "text")
                                         (autocomplete . "off")
                                         (enterkeyhint . "send")
@@ -533,23 +536,15 @@ INITIAL-CONTEXT is an optional plist with `:file', `:headline',
                                              (aria-label . "Sync tasks")
                                              (title . "Refresh task tree"))
                                             ,@(webx-control-content "↻" "Sync")))
-                               (div ((id . "ox-task-filters") (class . "ox-tasks-filters"))
-                                    (button ((type . "button") (class . "webx-chip ox-chip")
-                                             (data-ox-filter . "all")
-                                             (aria-pressed . "true"))
-                                            "All")
-                                    (button ((type . "button") (class . "webx-chip ox-chip")
-                                             (data-ox-filter . "TODO")
-                                             (aria-pressed . "false"))
-                                            "TODO")
-                                    (button ((type . "button") (class . "webx-chip ox-chip")
-                                             (data-ox-filter . "INPROGRESS")
-                                             (aria-pressed . "false"))
-                                            "INPROGRESS")
-                                    (button ((type . "button") (class . "webx-chip ox-chip")
-                                             (data-ox-filter . "captured")
-                                             (aria-pressed . "false"))
-                                            "Session Captures")
+                               (div ((class . "ox-tasks-filters"))
+                                    ,(webx-chip-group
+                                      :id "ox-task-filters"
+                                      :label "Task filters"
+                                      :active "all"
+                                      :items '((:value "all" :label "All")
+                                               (:value "TODO" :label "TODO")
+                                               (:value "INPROGRESS" :label "INPROGRESS")
+                                               (:value "captured" :label "Session Captures")))
                                     (button ((id . "ox-hide-done") (type . "button")
                                              (class . "webx-chip ox-chip")
                                              (aria-pressed . "false")

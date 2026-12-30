@@ -33,9 +33,35 @@
 (defvar orgx-web-tasks--hooks-installed nil
   "Non-nil when `orgx-web-tasks--after-save' is on `after-save-hook'.")
 
+(defvar orgx-web-tasks--hooks-refcount 0
+  "Number of active apps sharing `orgx-web-tasks--after-save'.")
+
+(defvar orgx-web-tasks--invalidation-hooks nil
+  "Functions called with expanded FILE (or nil) on cache invalidation.")
+
 (defun orgx-web-tasks-set-hub (hub)
   "Set the `webx-ws-hub' used for `tasks:updated' broadcasts to HUB."
   (setq orgx-web-tasks--hub hub))
+
+(defun orgx-web-tasks-add-invalidation-hook (fn)
+  "Register FN to be called whenever task caches are invalidated."
+  (cl-pushnew fn orgx-web-tasks--invalidation-hooks :test #'eq))
+
+(defun orgx-web-tasks-remove-invalidation-hook (fn)
+  "Unregister FN from `orgx-web-tasks--invalidation-hooks'."
+  (setq orgx-web-tasks--invalidation-hooks
+        (delq fn orgx-web-tasks--invalidation-hooks)))
+
+(defun orgx-web-tasks-broadcast-agenda (&optional file)
+  "Broadcast an `agenda:updated' event for optional FILE on topic \"agenda\"."
+  (when orgx-web-tasks--hub
+    (let ((expanded (and file (expand-file-name file))))
+      (webx-ws-broadcast
+       orgx-web-tasks--hub
+       "agenda"
+       (if expanded
+           (list :type "agenda:updated" :file expanded)
+         (list :type "agenda:updated"))))))
 
 (defconst orgx-web-tasks--default-todo-regexp
   "\\(?:TODO\\|NEXT\\|INPROGRESS\\|BLOCKED\\|WAITING\\|DONE\\|CANCELLED\\|CANCELED\\)"
@@ -83,18 +109,21 @@ Optional TODO-REGEXP overrides the default TODO keyword alternation."
 (defun orgx-web-tasks-invalidate (&optional file broadcast)
   "Invalidate cached task tree for FILE (or all files when nil).
 When BROADCAST is non-nil and a WebSocket hub is attached, broadcast
-a `tasks:updated' message on topic \"tasks\"."
+`tasks:updated' on topic \"tasks\" and `agenda:updated' on \"agenda\"."
   (let ((expanded (and file (expand-file-name file))))
     (if expanded
         (map-delete orgx-web-tasks--cache expanded)
       (clrhash orgx-web-tasks--cache))
+    (dolist (fn orgx-web-tasks--invalidation-hooks)
+      (funcall fn expanded))
     (when (and broadcast orgx-web-tasks--hub)
       (webx-ws-broadcast
        orgx-web-tasks--hub
        "tasks"
        (if expanded
            (list :type "tasks:updated" :file expanded)
-         (list :type "tasks:updated"))))))
+         (list :type "tasks:updated")))
+      (orgx-web-tasks-broadcast-agenda expanded))))
 
 (defun orgx-web-tasks--after-save ()
   "Invalidate task cache and notify subscribers when an Org file saves."
@@ -103,15 +132,18 @@ a `tasks:updated' message on topic \"tasks\"."
     (orgx-web-tasks-invalidate buffer-file-name t)))
 
 (defun orgx-web-tasks-install-hooks ()
-  "Install `after-save-hook' invalidation for Org task files."
+  "Install `after-save-hook' invalidation for Org files (ref-counted)."
+  (setq orgx-web-tasks--hooks-refcount (1+ (max 0 orgx-web-tasks--hooks-refcount)))
   (unless orgx-web-tasks--hooks-installed
     (add-hook 'after-save-hook #'orgx-web-tasks--after-save)
     (setq orgx-web-tasks--hooks-installed t)))
 
 (defun orgx-web-tasks-remove-hooks ()
-  "Remove `after-save-hook' invalidation for Org task files."
-  (remove-hook 'after-save-hook #'orgx-web-tasks--after-save)
-  (setq orgx-web-tasks--hooks-installed nil))
+  "Decrement hook ref-count and remove `after-save-hook' when it reaches zero."
+  (setq orgx-web-tasks--hooks-refcount (max 0 (1- orgx-web-tasks--hooks-refcount)))
+  (when (= orgx-web-tasks--hooks-refcount 0)
+    (remove-hook 'after-save-hook #'orgx-web-tasks--after-save)
+    (setq orgx-web-tasks--hooks-installed nil)))
 
 (defun orgx-web-tasks--timestamp-string (ts)
   "Format Org timestamp element TS to string, or nil."

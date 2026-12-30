@@ -18,6 +18,7 @@
 (require 'subr-x)
 (require 'logx)
 (require 'orgx-capture-shell)
+(require 'orgx-web-paths)
 (require 'orgx-web-tasks)
 (require 'webx-server)
 (require 'webx-shell)
@@ -579,45 +580,12 @@ INCLUDE-AGENDA is non-nil, append variable `org-agenda-files'."
 
 (defun orgx-web-shell--allowed-roots ()
   "Return list of existing allowed Org directory roots."
-  (let ((roots nil))
-    (dolist (sym '(org-directory denote-directory))
-      (when (boundp sym)
-        (let ((dir (symbol-value sym)))
-          (when (and (stringp dir)
-                     (not (string-empty-p dir))
-                     (file-directory-p dir))
-            (push (file-truename dir) roots)))))
-    (nreverse roots)))
+  (orgx-web-paths-allowed-roots))
 
 (defun orgx-web-shell-validate-org-path (path)
   "Validate that PATH is an allowed `.org' file and return its true path.
-Checks that PATH is a non-empty string ending in `.org', resolves
-symlinks via `file-truename', and verifies the target matches an active
-file from `orgx-web-shell-active-files' (or `orgx-web-task-files') or
-lies within `org-directory' or `denote-directory'."
-  (unless (and (stringp path) (not (string-empty-p (string-trim path))))
-    (user-error "Missing target file"))
-  (let* ((expanded (expand-file-name path))
-         (true-path (file-truename expanded)))
-    (unless (and (string-suffix-p ".org" expanded)
-                 (string-suffix-p ".org" true-path))
-      (user-error "Target must be an .org file: %s" path))
-    (let ((allowed-files
-           (delete-dups
-            (seq-map #'file-truename
-                     (append (orgx-web-shell-active-files)
-                             (seq-filter (lambda (f)
-                                           (and (stringp f)
-                                                (not (string-empty-p f))))
-                                         (and (boundp 'orgx-web-task-files)
-                                              orgx-web-task-files))))))
-          (allowed-roots (orgx-web-shell--allowed-roots)))
-      (unless (or (member true-path allowed-files)
-                  (seq-some (lambda (root)
-                              (file-in-directory-p true-path root))
-                            allowed-roots))
-        (user-error "Path is outside allowed Org roots: %s" path)))
-    true-path))
+Delegates to `orgx-web-paths-validate-org-path' with active shell files."
+  (orgx-web-paths-validate-org-path path (orgx-web-shell-active-files)))
 
 (defun orgx-web-shell-recent (&optional session-id)
   "Return vector of recent capture records for SESSION-ID."
