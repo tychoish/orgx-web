@@ -501,17 +501,13 @@ INITIAL-CONTEXT is an optional plist with `:file', `:headline',
                                 (aria-label . "Slash command completions"))
                                "")
                           (form ((id . "ox-shell-form") (class . "ox-composer"))
-                                ,(let ((menu (webx-popup-menu
-                                              :id "ox-commands-menu"
-                                              :label "Cmds"
-                                              :menu-label "Quick commands"
-                                              :trigger-class "ox-commands-trigger"
-                                              :items (orgx-web-ui-command-items))))
-                                   (list (car menu)
-                                         (cons (cons 'class "webx-popup-menu ox-commands-menu")
-                                               (assq-delete-all 'class (cadr menu)))
-                                         (caddr menu)
-                                         (cadddr menu)))
+                                ,(webx-popup-menu
+                                  :id "ox-commands-menu"
+                                  :label "Cmds"
+                                  :class "ox-commands-menu"
+                                  :menu-label "Quick commands"
+                                  :trigger-class "ox-commands-trigger"
+                                  :items (orgx-web-ui-command-items))
                                 (input ((id . "ox-shell-input") (type . "text")
                                         (autocomplete . "off")
                                         (enterkeyhint . "send")

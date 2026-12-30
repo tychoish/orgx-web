@@ -436,11 +436,10 @@ filling up to `orgx-web-agenda-default-tab-count' from built-in views."
          (tags (if (listp tags-raw)
                    (vconcat (seq-map #'substring-no-properties tags-raw))
                  []))
-         (prio-raw (get-text-property line-start 'priority))
          (prio (or (and (plist-get meta :priority)
                         (not (string-empty-p (plist-get meta :priority)))
                         (plist-get meta :priority))
-                   (if (integerp prio-raw) "" "")))
+                   ""))
          (date-iso (orgx-web-agenda--date-prop-to-iso
                     (or (get-text-property line-start 'date)
                         (get-text-property line-start 'day))))

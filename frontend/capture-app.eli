@@ -368,8 +368,6 @@
                             (when openSessionsBtn
                               (js-call openSessionsBtn :setAttribute "aria-expanded"
                                 (if (= id "sessions") "true" "false"))))))))
-           (kbCleanup (when (and (get runtime :mobile) (get (get runtime :mobile) :installKeyboardInset))
-                        (js-call (get runtime :mobile) :installKeyboardInset (get doc :defaultView) doc)))
            (mobile (if tabsApi
                      tabsApi
                      (js-call (get runtime :mobile) :initMobileShell
@@ -418,6 +416,8 @@
            (refreshRecent nil)
            (openForm nil)
            (wsCtx nil))
+      (when (and tabsApi (get runtime :mobile) (get (get runtime :mobile) :installKeyboardInset))
+        (js-call (get runtime :mobile) :installKeyboardInset (get doc :defaultView) doc))
       (put state :denotePrefix initialDenote)
       (setq reportError
         (lambda (msg)
