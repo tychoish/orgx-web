@@ -22,20 +22,25 @@
   (defun todayIso ()
     (js-call (js-call (new globalThis.Date) :toISOString) :slice 0 10))
 
-  (defun itemMatches (item quickFilter query)
+  (defun itemMatches (item quickFilter query priorityFilter fileFilter)
     (let* ((q (js-call (js-call (or query "") :trim) :toLowerCase))
            (qf (or quickFilter "all"))
+           (pf (js-call (js-call (or priorityFilter "") :trim) :toUpperCase))
+           (ff (js-call (js-call (or fileFilter "") :trim) :toLowerCase))
            (todo (or (get item :todo) ""))
            (prio (js-call (or (get item :priority) "") :toUpperCase))
            (itemType (js-call (or (get item :type) "") :toLowerCase))
+           (itemFile (js-call (or (get item :fileName) "") :toLowerCase))
+           (itemCat (js-call (or (get item :category) "") :toLowerCase))
            (quickOk
              (cond
                ((= qf "all") t)
                ((= qf "todo") (> (js-length todo) 0))
                ((= qf "scheduled") (>= (js-call itemType :indexOf "scheduled") 0))
                ((= qf "deadline") (>= (js-call itemType :indexOf "deadline") 0))
-               ((= qf "priority") (= prio "A"))
                (t t)))
+           (prioOk (or (= pf "") (= prio pf)))
+           (fileOk (or (= ff "") (= itemFile ff) (= itemCat ff)))
            (tags (or (get item :tags) (js-array)))
            (hay (js-call
                   (str todo " "
@@ -45,9 +50,9 @@
                        (js-call tags :join " "))
                   :toLowerCase))
            (queryOk (or (= q "") (>= (js-call hay :indexOf q) 0))))
-      (and quickOk queryOk)))
+      (and quickOk prioOk fileOk queryOk)))
 
-  (defun filterSnapshotSections (snapshot quickFilter query)
+  (defun filterSnapshotSections (snapshot quickFilter query priorityFilter fileFilter)
     (let ((sections (or (and snapshot (get snapshot :sections)) (js-array)))
           (out (js-array))
           (total 0)
@@ -59,7 +64,7 @@
                (j 0))
           (while (< j (js-length items))
             (let ((it (aref items j)))
-              (when (itemMatches it quickFilter query)
+              (when (itemMatches it quickFilter query priorityFilter fileFilter)
                 (js-call matched :push it)))
             (setq j (1+ j)))
           (when (> (js-length matched) 0)
@@ -94,14 +99,25 @@
   (defun loadModule (url)
     (js* "import(url)"))
 
-  (defun parseJsonAttr (el attr fallback)
-    (if (not el)
-      fallback
-      (let ((raw (js-call el :getAttribute attr)))
-        (if (or (not raw) (= raw ""))
-          fallback
-          (try (js-call globalThis.JSON :parse raw)
-            (catch _err fallback))))))
+  (defun readPref (win key fallback)
+    (try
+      (let ((val (and win (get win :localStorage) (js-call (get win :localStorage) :getItem key))))
+        (if (isDefined val) val fallback))
+      (catch _err fallback)))
+
+  (defun writePref (win key value)
+    (try
+      (when (and win (get win :localStorage))
+        (js-call (get win :localStorage) :setItem key value))
+      (catch _err nil)))
+
+  (defun makeJobId ()
+    (str "oa-" (js-call (js-call globalThis.Date :now) :toString 36)
+         "-" (js-call (js-call (js-call globalThis.Math :random) :toString 36) :slice 2 8)))
+
+  (defun notifyToast (doc dom message kind)
+    (when (and doc dom (get dom :showToast))
+      (js-call dom :showToast doc message (js-object :kind (or kind "info")))))
 
   (defun initialState (body)
     (js-object
@@ -109,61 +125,81 @@
       :span (or (and body (js-call body :getAttribute "data-oa-span")) "week")
       :date (or (and body (js-call body :getAttribute "data-oa-date")) (todayIso))
       :query (or (and body (js-call body :getAttribute "data-oa-query")) "")
+      :pending (= (and body (js-call body :getAttribute "data-oa-pending")) "true")
       :quickFilter "all"
+      :priorityFilter ""
+      :fileFilter ""
       :selectedId ""
+      :detailsPane false
+      :inlineBody false
       :denotePrefix (or (and body (js-call body :getAttribute "data-oa-denote-prefix")) "")
       :capturePrefix (or (and body (js-call body :getAttribute "data-oa-capture-prefix")) "")
-      :defaultTabs (parseJsonAttr body "data-oa-default-tabs" (js-array "a" "t" "m" "s"))
       :views (js-array)
       :snapshot nil
-      :cache (new globalThis.Map)))
+      :cache (new globalThis.Map)
+      :detailCache (new globalThis.Map)
+      :expandedInline (new globalThis.Set)))
 
-  (defun renderTabStrip (doc tabBarEl state prefix onSelect)
-    (when tabBarEl
-      (let* ((viewMap (new globalThis.Map))
-             (views (get state :views))
-             (i 0)
-             (keys (js-call (get state :tabStore) :list))
-             (tabKeys (get keys :tabs))
-             (ti 0))
-        (while (< i (js-length views))
-          (let ((v (aref views i)))
-            (js-call viewMap :set (get v :key) v))
-          (setq i (1+ i)))
-        (when (not (js-call tabKeys :includes (get state :view)))
-          (js-call (get state :tabStore) :ensureOpen (get state :view))
-          (setq tabKeys (get (js-call (get state :tabStore) :list) :tabs)))
-        (put tabBarEl :textContent "")
-        (while (< ti (js-length tabKeys))
-          (let* ((k (aref tabKeys ti))
-                 (meta (js-call viewMap :get k))
-                 (label (if meta (get meta :label) k))
-                 (isActive (= k (get state :view)))
-                 (a (js-call doc :createElement "a"))
-                 (lbl (js-call doc :createElement "span")))
-            (put a :className (if isActive "webx-tab webx-tab--active" "webx-tab"))
-            (put a :href (viewUrl prefix k (get state :span) (get state :date) (get state :query)))
-            (js-call a :setAttribute "data-webx-tab" k)
-            (when isActive (js-call a :setAttribute "aria-current" "page"))
-            (put lbl :className "webx-tab-label")
-            (put lbl :textContent label)
-            (js-call a :appendChild lbl)
-            (js-call a :addEventListener "click"
-              (lambda (ev)
-                (when (and ev (not (get ev :metaKey)) (not (get ev :ctrlKey)) (not (get ev :shiftKey)))
-                  (js-call ev :preventDefault)
-                  (funcall onSelect k))))
-            (js-call tabBarEl :appendChild a))
-          (setq ti (1+ ti))))))
+  (defun findActiveView (state key)
+    (let ((views (or (get state :views) (js-array)))
+          (k (or key (get state :view))))
+      (js-call views :find (lambda (v) (= (get v :key) k)))))
 
-  (defun renderStream (doc streamEl state prefix onSelectItem)
+  (defun setHidden (el hidden)
+    (when el
+      (if hidden
+        (js-call el :setAttribute "hidden" "hidden")
+        (js-call el :removeAttribute "hidden"))))
+
+  (defun renderDetailContent (doc container detail state)
+    (let* ((bodyText (or (get detail :body) ""))
+           (denotePrefix (get state :denotePrefix))
+           (capturePrefix (get state :capturePrefix))
+           (capHref (buildCaptureHref capturePrefix (get detail :file) (get detail :headlinePath))))
+      (when (> (js-length bodyText) 0)
+        (let ((body (js-call doc :createElement "div")))
+          (put body :className "oa-inspector-body")
+          (appendOrgTextWithLinks doc body bodyText denotePrefix capturePrefix)
+          (js-call container :appendChild body)))
+      (when (and (get detail :drawers) (> (js-length (get detail :drawers)) 0))
+        (js-call container :appendChild (renderDrawers doc nil detail denotePrefix capturePrefix)))
+      (when (= (js-length bodyText) 0)
+        (when (not (and (get detail :drawers) (> (js-length (get detail :drawers)) 0)))
+          (let ((empty (js-call doc :createElement "p")))
+            (put empty :className "webx-empty-state-message")
+            (put empty :textContent "No body text for this entry.")
+            (js-call container :appendChild empty))))
+      (when capHref
+        (let ((link (js-call doc :createElement "a")))
+          (put link :className "webx-btn webx-btn--secondary")
+          (put link :href capHref)
+          (put link :textContent "Open in Capture")
+          (js-call container :appendChild link)))))
+
+  (defun renderFileFilterChip (doc slotEl state onClear)
+    (when slotEl
+      (put slotEl :textContent "")
+      (let ((ff (or (get state :fileFilter) "")))
+        (when (> (js-length ff) 0)
+          (let ((btn (js-call doc :createElement "button")))
+            (put btn :type "button")
+            (put btn :className "oa-active-file-chip")
+            (put btn :textContent (str "File: " ff " ×"))
+            (js-call btn :setAttribute "aria-label" (str "Clear file filter " ff))
+            (js-call btn :addEventListener "click" (lambda () (funcall onClear)))
+            (js-call slotEl :appendChild btn))))))
+
+  (defun renderStream (doc streamEl state prefix onSelectItem onFilterFile onToggleInline)
     (when streamEl
       (let* ((filtered (filterSnapshotSections (get state :snapshot)
                                                (get state :quickFilter)
-                                               (get state :query)))
+                                               (get state :query)
+                                               (get state :priorityFilter)
+                                               (get state :fileFilter)))
              (sections (get filtered :sections))
              (denotePrefix (get state :denotePrefix))
              (capturePrefix (get state :capturePrefix))
+             (hint (and (get state :snapshot) (get (get state :snapshot) :hint)))
              (si 0))
         (put streamEl :textContent "")
         (if (= (js-length sections) 0)
@@ -173,9 +209,15 @@
             (put empty :className "webx-empty-state")
             (js-call empty :setAttribute "role" "status")
             (put title :className "webx-empty-state-title")
-            (put title :textContent "No matching agenda items")
+            (put title :textContent (cond
+                                      ((get state :pending) "Loading agenda in background…")
+                                      (hint "Enter a query")
+                                      (t "No matching agenda items")))
             (put msg :className "webx-empty-state-message")
-            (put msg :textContent "Try another view, date, or search filter.")
+            (put msg :textContent (cond
+                                    ((get state :pending) "Emacs remains responsive while this view builds.")
+                                    (hint hint)
+                                    (t "Try another view, date, or search filter.")))
             (js-call empty :appendChild title)
             (js-call empty :appendChild msg)
             (js-call streamEl :appendChild empty))
@@ -215,8 +257,12 @@
                        (extra (or (get it :extra) ""))
                        (cat (or (get it :category) ""))
                        (fileName (or (get it :fileName) ""))
+                       (sourceLabel (if (> (js-length cat) 0) cat fileName))
+                       (filterKey (if (> (js-length fileName) 0) fileName cat))
                        (tags (or (get it :tags) (js-array)))
-                       (capHref (buildCaptureHref capturePrefix (get it :file) (get it :headlinePath))))
+                       (capHref (buildCaptureHref capturePrefix (get it :file) (get it :headlinePath)))
+                       (right (when (or (> (js-length tags) 0) capHref)
+                                (js-call doc :createElement "div"))))
                   (put li :className (if (= id (get state :selectedId))
                                        "oa-item oa-item--selected"
                                        "oa-item"))
@@ -239,6 +285,27 @@
                   (js-call titleBtn :addEventListener "click"
                     (lambda () (funcall onSelectItem it)))
                   (js-call top :appendChild titleBtn)
+                  (when right
+                    (put right :className "oa-item-right")
+                    (when (> (js-length tags) 0)
+                      (let ((tg (js-call doc :createElement "span")) (ti 0))
+                        (put tg :className "ox-tag-group")
+                        (while (< ti (js-length tags))
+                          (let ((pill (js-call doc :createElement "span")))
+                            (put pill :className "ox-tag")
+                            (put pill :textContent (str ":" (aref tags ti) ":"))
+                            (js-call tg :appendChild pill))
+                          (setq ti (1+ ti)))
+                        (js-call right :appendChild tg)))
+                    (when capHref
+                      (let ((a (js-call doc :createElement "a")))
+                        (put a :className "oa-capture-icon")
+                        (put a :href capHref)
+                        (put a :textContent "✎")
+                        (js-call a :setAttribute "aria-label" "Capture")
+                        (js-call a :setAttribute "title" "Open in Capture")
+                        (js-call right :appendChild a)))
+                    (js-call top :appendChild right))
                   (js-call li :appendChild top)
                   (put meta :className "oa-item-meta")
                   (when (> (js-length timeStr) 0)
@@ -249,27 +316,34 @@
                     (let ((el (js-call doc :createElement "span")))
                       (put el :textContent extra)
                       (js-call meta :appendChild el)))
-                  (when (or (> (js-length cat) 0) (> (js-length fileName) 0))
-                    (let ((el (js-call doc :createElement "span")))
-                      (put el :textContent (if (> (js-length cat) 0) cat fileName))
-                      (js-call meta :appendChild el)))
-                  (when (> (js-length tags) 0)
-                    (let ((tg (js-call doc :createElement "span")) (ti 0))
-                      (put tg :className "ox-tag-group")
-                      (while (< ti (js-length tags))
-                        (let ((pill (js-call doc :createElement "span")))
-                          (put pill :className "ox-tag")
-                          (put pill :textContent (str ":" (aref tags ti) ":"))
-                          (js-call tg :appendChild pill))
-                        (setq ti (1+ ti)))
-                      (js-call meta :appendChild tg)))
-                  (when capHref
-                    (let ((a (js-call doc :createElement "a")))
-                      (put a :className "ox-link-file")
-                      (put a :href capHref)
-                      (put a :textContent "Capture")
-                      (js-call meta :appendChild a)))
+                  (when (> (js-length sourceLabel) 0)
+                    (let ((fbtn (js-call doc :createElement "button")))
+                      (put fbtn :type "button")
+                      (put fbtn :className "oa-file-filter-btn")
+                      (put fbtn :textContent sourceLabel)
+                      (js-call fbtn :setAttribute "title" (str "Filter to " filterKey))
+                      (js-call fbtn :addEventListener "click"
+                        (lambda () (when onFilterFile (funcall onFilterFile filterKey))))
+                      (js-call meta :appendChild fbtn)))
                   (js-call li :appendChild meta)
+                  (when (and (get state :inlineBody) (js-call (get state :expandedInline) :has id))
+                    (let ((det (js-call doc :createElement "details"))
+                          (sum (js-call doc :createElement "summary"))
+                          (cachedDetail (js-call (get state :detailCache) :get id)))
+                      (put det :className "oa-inline-body")
+                      (put det :open t)
+                      (put sum :textContent "Details")
+                      (js-call det :appendChild sum)
+                      (if cachedDetail
+                        (renderDetailContent doc det cachedDetail state)
+                        (let ((p (js-call doc :createElement "p")))
+                          (put p :textContent "Loading details…")
+                          (js-call det :appendChild p)))
+                      (js-call det :addEventListener "toggle"
+                        (lambda ()
+                          (when (and (not (get det :open)) onToggleInline)
+                            (funcall onToggleInline id false))))
+                      (js-call li :appendChild det)))
                   (js-call ul :appendChild li))
                 (setq ii (1+ ii)))
               (js-call secEl :appendChild ul)
@@ -282,10 +356,8 @@
       (put inspectorEl :textContent "")
       (let* ((h3 (js-call doc :createElement "h3"))
              (todo (or (get detail :todo) ""))
-             (bodyText (or (get detail :body) ""))
              (denotePrefix (get state :denotePrefix))
-             (capturePrefix (get state :capturePrefix))
-             (capHref (buildCaptureHref capturePrefix (get detail :file) (get detail :headlinePath))))
+             (capturePrefix (get state :capturePrefix)))
         (appendOrgTextWithLinks doc h3 (or (get detail :title) "Entry") denotePrefix capturePrefix)
         (js-call inspectorEl :appendChild h3)
         (when (> (js-length todo) 0)
@@ -294,86 +366,301 @@
             (js-call b :setAttribute "data-todo" todo)
             (put b :textContent todo)
             (js-call inspectorEl :appendChild b)))
-        (when (> (js-length bodyText) 0)
-          (let ((body (js-call doc :createElement "div")))
-            (put body :className "oa-inspector-body")
-            (appendOrgTextWithLinks doc body bodyText denotePrefix capturePrefix)
-            (js-call inspectorEl :appendChild body)))
-        (when (and (get detail :drawers) (> (js-length (get detail :drawers)) 0))
-          (js-call inspectorEl :appendChild (renderDrawers doc nil detail denotePrefix capturePrefix)))
-        (when capHref
-          (let ((link (js-call doc :createElement "a")))
-            (put link :className "webx-btn webx-btn--secondary")
-            (put link :href capHref)
-            (put link :textContent "Open in Capture")
-            (js-call inspectorEl :appendChild link))))))
+        (renderDetailContent doc inspectorEl detail state))))
+
+  (defun buildCommandItems (state actions)
+    (let ((items (js-array))
+          (views (or (get state :views) (js-array)))
+          (i 0))
+      (while (< i (js-length views))
+        (let ((v (aref views i)))
+          (js-call items :push
+            (js-object
+              :kind "view"
+              :key (or (get v :key) "")
+              :label (or (get v :label) "")
+              :group (or (get v :group) "Views")
+              :description (or (get v :annotation) (get v :group) "Agenda view")
+              :run (lambda () (funcall (get actions :openView) (get v :key))))))
+        (setq i (1+ i)))
+      (js-call items :push
+        (js-object :kind "filter" :key "/" :label "Open filter popover" :group "Filters"
+                   :description "Filter by text, priority, span, or date."
+                   :run (get actions :openFilter)))
+      (js-call items :push
+        (js-object :kind "filter" :key "t" :label "Filter: TODO only" :group "Filters"
+                   :description "Show only entries with an active TODO keyword."
+                   :run (lambda () (funcall (get actions :setQuickFilter) "todo"))))
+      (js-call items :push
+        (js-object :kind "filter" :key "s" :label "Filter: Scheduled" :group "Filters"
+                   :description "Show only scheduled entries."
+                   :run (lambda () (funcall (get actions :setQuickFilter) "scheduled"))))
+      (js-call items :push
+        (js-object :kind "filter" :key "d" :label "Filter: Deadlines" :group "Filters"
+                   :description "Show only deadline entries."
+                   :run (lambda () (funcall (get actions :setQuickFilter) "deadline"))))
+      (js-call items :push
+        (js-object :kind "filter" :key "×" :label "Clear all filters" :group "Filters"
+                   :description "Reset query, priority, file filter, and quick filter."
+                   :run (get actions :clearFilters)))
+      (js-call items :push
+        (js-object :kind "setting" :key "☰"
+                   :label "Toggle agenda views sidebar"
+                   :group "Settings"
+                   :description "Show or hide the left views sidebar."
+                   :run (get actions :toggleNav)))
+      (js-call items :push
+        (js-object :kind "setting" :key "◨"
+                   :label (if (get state :detailsPane) "Hide entry details sidebar" "Show entry details sidebar")
+                   :group "Settings"
+                   :description (str "Currently " (if (get state :detailsPane) "enabled" "hidden") ".")
+                   :run (get actions :toggleDetailsPane)))
+      (js-call items :push
+        (js-object :kind "setting" :key "¶"
+                   :label (if (get state :inlineBody) "Disable inline entry bodies" "Enable inline entry bodies")
+                   :group "Settings"
+                   :description "Expand entry body and drawers inline in the list."
+                   :run (get actions :toggleInlineBody)))
+      (js-call items :push
+        (js-object :kind "setting" :key "◐" :label "Theme: Light" :group "Settings"
+                   :description "Switch to Modus Operandi light palette."
+                   :run (lambda () (funcall (get actions :setTheme) "light"))))
+      (js-call items :push
+        (js-object :kind "setting" :key "◐" :label "Theme: Dark" :group "Settings"
+                   :description "Switch to Modus Vivendi dark palette."
+                   :run (lambda () (funcall (get actions :setTheme) "dark"))))
+      (js-call items :push
+        (js-object :kind "setting" :key "Aa" :label "Font: Serif" :group "Settings"
+                   :description "Use serif typography."
+                   :run (lambda () (funcall (get actions :setFont) "serif"))))
+      (js-call items :push
+        (js-object :kind "setting" :key "Aa" :label "Font: Sans" :group "Settings"
+                   :description "Use sans-serif typography."
+                   :run (lambda () (funcall (get actions :setFont) "sans"))))
+      (js-call items :push
+        (js-object :kind "action" :key "↻" :label "Refresh agenda" :group "Actions"
+                   :description "Force-refresh the active view in the background."
+                   :run (get actions :refresh)))
+      items))
 
   (defun mount (doc prefix runtime)
-    (let* ((body (get doc :body))
-           (win (get doc :defaultView))
+    (let* ((win (get doc :defaultView))
+           (body (get doc :body))
+           (appEl (js-call doc :getElementById "oa-app"))
            (state (initialState body))
            (http (get runtime :http))
-           (tabsMod (get runtime :tabs))
            (dom (get runtime :dom))
            (wsMod (get runtime :ws))
            (mobile (get runtime :mobile))
-           (tabBarEl (js-call doc :getElementById "oa-view-tabs"))
+           (workspaceEl (js-call doc :getElementById "oa-workspace"))
            (streamEl (js-call doc :getElementById "oa-stream"))
            (inspectorEl (js-call doc :getElementById "oa-inspector"))
            (viewSelectEl (js-call doc :getElementById "oa-view-select"))
            (spanSelectEl (js-call doc :getElementById "oa-span-select"))
            (dateInputEl (js-call doc :getElementById "oa-date-input"))
+           (prioSelectEl (js-call doc :getElementById "oa-prio-select"))
            (queryInputEl (js-call doc :getElementById "oa-query-input"))
            (filterFormEl (js-call doc :getElementById "oa-filter-form"))
+           (filterPopoverEl (js-call doc :getElementById "oa-filter-popover"))
+           (filterToggleBtn (js-call doc :getElementById "oa-toggle-filter-btn"))
+           (clearFiltersBtn (js-call doc :getElementById "oa-clear-filters"))
+           (fileChipSlot (js-call doc :getElementById "oa-file-filter-chip-slot"))
+           (navToggleBtn (js-call doc :getElementById "oa-toggle-nav-btn"))
+           (inspectorToggleBtn (js-call doc :getElementById "oa-toggle-inspector-btn"))
+           (optDetailsEl (js-call doc :getElementById "oa-opt-details-pane"))
+           (optInlineEl (js-call doc :getElementById "oa-opt-inline-body"))
            (refreshBtn (js-call doc :getElementById "oa-refresh-btn"))
+           (contentEl (js-call doc :getElementById "oa-content"))
+           (loadingBarEl (js-call doc :getElementById "oa-loading-bar"))
+           (loadingTextEl (js-call doc :getElementById "oa-loading-text"))
+           (cancelLoadBtn (js-call doc :getElementById "oa-cancel-load"))
+           (ensureLoadingBar nil)
+           (dateStepsEl (js-call doc :getElementById "oa-date-steps"))
+           (dateFieldsEl (js-call doc :getElementById "oa-date-fields"))
            (prevBtn (js-call doc :getElementById "oa-prev-date"))
            (todayBtn (js-call doc :getElementById "oa-today-date"))
            (nextBtn (js-call doc :getElementById "oa-next-date"))
+           (mobPrevBtn (js-call doc :getElementById "oa-mobile-prev"))
+           (mobTodayBtn (js-call doc :getElementById "oa-mobile-today"))
+           (mobNextBtn (js-call doc :getElementById "oa-mobile-next"))
            (badgeEl (js-call doc :getElementById "oa-ws-badge"))
            (titleEl (js-call doc :querySelector "#oa-active-heading .webx-section-title"))
            (countEl (js-call doc :querySelector "#oa-active-heading .webx-section-count"))
+           (displayCtrl nil)
            (selectedIdx -1)
+           (activeAbort nil)
+           (activeJobId nil)
            (loadView nil)
+           (cancelActiveLoad nil)
            (refreshCatalog nil)
            (selectItem nil)
-           (syncPinButtons nil)
-           (tabsCtrl nil))
-      (put state :tabStore
-        (js-call tabsMod :createViewTabStore
-          (js-object
-            :window win
-            :storageKey (str "orgx-agenda:tabs:" prefix)
-            :defaults (get state :defaultTabs))))
+           (setFilterOpen nil)
+           (setNavCollapsed nil)
+           (setDetailsPane nil)
+           (setInlineBody nil)
+           (syncDateVisibility nil)
+           (rerenderStream nil)
+           (clearAllFilters nil)
+           (applyFileFilter nil))
+      ;; Initialize shared Display menu with theme/font/controls persistence.
       (when (and mobile (get mobile :initDisplayMenu))
-        (js-call mobile :initDisplayMenu (js-object :document doc :window win)))
+        (setq displayCtrl
+          (js-call mobile :initDisplayMenu
+            (js-object :document doc :window win :root appEl
+                       :extraRoot (get doc :documentElement)
+                       :menu (js-call doc :getElementById "oa-display")
+                       :storageKey (str "orgx-agenda-display:" prefix)))))
       (when (and mobile (get mobile :installKeyboardInset))
         (js-call mobile :installKeyboardInset win doc))
-      (setq syncPinButtons
+      ;; Restore layout preferences: details pane defaults OFF.
+      (put state :detailsPane (= (readPref win (str "orgx-agenda:details-pane:" prefix) "false") "true"))
+      (put state :inlineBody (= (readPref win (str "orgx-agenda:inline-body:" prefix) "false") "true"))
+      (setq setNavCollapsed
+        (lambda (collapsed)
+          (when workspaceEl
+            (js-call workspaceEl :setAttribute "data-navigation-collapsed" (if collapsed "true" "false")))
+          (when navToggleBtn
+            (js-call navToggleBtn :setAttribute "aria-expanded" (if collapsed "false" "true")))
+          (writePref win (str "orgx-agenda:nav-collapsed:" prefix) (if collapsed "true" "false"))))
+      (setq setDetailsPane
+        (lambda (enabled)
+          (put state :detailsPane (not (not enabled)))
+          (when workspaceEl
+            (js-call workspaceEl :setAttribute "data-inspector-collapsed" (if enabled "false" "true")))
+          (when inspectorToggleBtn
+            (js-call inspectorToggleBtn :setAttribute "aria-expanded" (if enabled "true" "false")))
+          (when optDetailsEl (put optDetailsEl :checked (not (not enabled))))
+          (writePref win (str "orgx-agenda:details-pane:" prefix) (if enabled "true" "false"))))
+      (setq setInlineBody
+        (lambda (enabled)
+          (put state :inlineBody (not (not enabled)))
+          (when optInlineEl (put optInlineEl :checked (not (not enabled))))
+          (writePref win (str "orgx-agenda:inline-body:" prefix) (if enabled "true" "false"))
+          (funcall rerenderStream)))
+      (funcall setDetailsPane (get state :detailsPane))
+      (when optInlineEl (put optInlineEl :checked (get state :inlineBody)))
+      (when (= (readPref win (str "orgx-agenda:nav-collapsed:" prefix) "false") "true")
+        (funcall setNavCollapsed t))
+      (setq syncDateVisibility
+        (lambda (viewMeta)
+          (let* ((v (or viewMeta (findActiveView state (get state :view))))
+                 (isDate (and v (not (not (get v :isDateBased))))))
+            (setHidden dateStepsEl (not isDate))
+            (setHidden dateFieldsEl (not isDate))
+            (setHidden mobPrevBtn (not isDate))
+            (setHidden mobTodayBtn (not isDate))
+            (setHidden mobNextBtn (not isDate)))))
+      (setq setFilterOpen
+        (lambda (open)
+          (when appEl
+            (js-call appEl :setAttribute "data-filter-open" (if open "true" "false")))
+          (when filterToggleBtn
+            (js-call filterToggleBtn :setAttribute "aria-expanded" (if open "true" "false")))
+          (when (and open queryInputEl)
+            (js-call queryInputEl :focus))))
+      (setq rerenderStream
         (lambda ()
-          (let ((btns (js-call doc :querySelectorAll "[data-oa-pin]"))
-                (bi 0))
-            (while (< bi (js-length btns))
-              (let* ((btn (aref btns bi))
-                     (key (js-call btn :getAttribute "data-oa-pin"))
-                     (pinned (js-call (get state :tabStore) :isPinned key)))
-                (js-call btn :setAttribute "aria-pressed" (if pinned "true" "false"))
-                (put btn :textContent (if pinned "★" "☆")))
-              (setq bi (1+ bi))))))
+          (let ((rendered (renderStream doc streamEl state prefix selectItem applyFileFilter
+                            (lambda (id open)
+                              (if open
+                                (js-call (get state :expandedInline) :add id)
+                                (js-call (get state :expandedInline) :delete id))
+                              (funcall rerenderStream)))))
+            (renderFileFilterChip doc fileChipSlot state
+              (lambda () (funcall applyFileFilter "")))
+            (when countEl
+              (put countEl :textContent (str (get rendered :totalCount)))))))
+      (setq applyFileFilter
+        (lambda (fileKey)
+          (put state :fileFilter (or fileKey ""))
+          (funcall rerenderStream)))
+      (setq clearAllFilters
+        (lambda ()
+          (put state :query "")
+          (put state :quickFilter "all")
+          (put state :priorityFilter "")
+          (put state :fileFilter "")
+          (when queryInputEl (put queryInputEl :value ""))
+          (when prioSelectEl (put prioSelectEl :value ""))
+          (let ((chips (js-call doc :querySelectorAll "#oa-quick-filters [data-value]")) (ci 0))
+            (while (< ci (js-length chips))
+              (let ((c (aref chips ci)))
+                (js-call c :setAttribute "aria-pressed"
+                  (if (= (js-call c :getAttribute "data-value") "all") "true" "false")))
+              (setq ci (1+ ci))))
+          (funcall rerenderStream)))
       (setq selectItem
         (lambda (item)
           (when (and item (get item :file) (not (= (get item :file) "")))
-            (put state :selectedId (or (get item :id) ""))
-            (renderStream doc streamEl state prefix selectItem)
-            (js-call
-              (js-call
-                (js-call http :fetchJson
-                  (str prefix "/api/entries/"
-                       (js-call (js* "globalThis") :encodeURIComponent (get item :id))
-                       "?file=" (js-call (js* "globalThis") :encodeURIComponent (get item :file))
-                       "&pos=" (or (get item :pos) 0)))
-                :then (lambda (detail)
-                        (renderInspector doc inspectorEl detail state)))
-              :catch (lambda (_err) nil)))))
+            (let* ((id (or (get item :id) ""))
+                   (cached (js-call (get state :detailCache) :get id)))
+              (put state :selectedId id)
+              (when (get state :inlineBody)
+                (if (js-call (get state :expandedInline) :has id)
+                  (js-call (get state :expandedInline) :delete id)
+                  (js-call (get state :expandedInline) :add id)))
+              (funcall rerenderStream)
+              (let ((applyDetail
+                      (lambda (detail)
+                        (js-call (get state :detailCache) :set id detail)
+                        (when (get state :detailsPane)
+                          (renderInspector doc inspectorEl detail state))
+                        (when (get state :inlineBody)
+                          (funcall rerenderStream)))))
+                (if cached
+                  (funcall applyDetail cached)
+                  (js-call
+                    (js-call
+                      (js-call http :fetchJson
+                        (str prefix "/api/entries/"
+                             (js-call (js* "globalThis") :encodeURIComponent id)
+                             "?file=" (js-call (js* "globalThis") :encodeURIComponent (get item :file))
+                             "&pos=" (or (get item :pos) 0)))
+                      :then applyDetail)
+                    :catch (lambda (err)
+                             (notifyToast doc dom
+                               (str "Could not load entry details: " (or (and err (get err :message)) err))
+                               "error")))))))))
+      (setq ensureLoadingBar
+        (lambda ()
+          (unless loadingBarEl
+            (let ((bar (js-call doc :createElement "div"))
+                  (txt (js-call doc :createElement "span"))
+                  (btn (js-call doc :createElement "button")))
+              (put bar :id "oa-loading-bar")
+              (put bar :className "oa-loading-bar")
+              (js-call bar :setAttribute "role" "status")
+              (put txt :id "oa-loading-text")
+              (put txt :textContent "Loading agenda in background…")
+              (put btn :id "oa-cancel-load")
+              (put btn :type "button")
+              (put btn :className "webx-btn webx-btn--secondary")
+              (put btn :textContent "Cancel")
+              (js-call btn :addEventListener "click"
+                (lambda () (funcall cancelActiveLoad false)))
+              (js-call bar :appendChild txt)
+              (js-call bar :appendChild btn)
+              (when contentEl
+                (js-call contentEl :insertBefore bar (get contentEl :firstChild)))
+              (setq loadingBarEl bar)
+              (setq loadingTextEl txt)
+              (setq cancelLoadBtn btn)))
+          loadingBarEl))
+      (setq cancelActiveLoad
+        (lambda (silent)
+          (let ((jobId activeJobId)
+                (abort activeAbort))
+            (setq activeJobId nil)
+            (setq activeAbort nil)
+            (setHidden loadingBarEl t)
+            (put state :pending false)
+            (when abort (try (js-call abort :abort) (catch _err nil)))
+            (when jobId
+              (try (js-call http :postJson (str prefix "/api/jobs/" (js-call (js* "globalThis") :encodeURIComponent jobId) "/cancel") (js-object))
+                (catch _err nil)))
+            (when (not silent)
+              (notifyToast doc dom "Agenda load cancelled." "warning")
+              (funcall rerenderStream)))))
       (setq loadView
         (lambda (nextView opts)
           (let* ((o (or opts (js-object)))
@@ -384,36 +671,74 @@
                  (cached (if force nil (js-call (get state :cache) :get ck)))
                  (applySnap
                    (lambda (snap)
+                     (put state :pending false)
+                     (setHidden loadingBarEl t)
                      (put state :snapshot snap)
-                     (let ((rendered (renderStream doc streamEl state prefix selectItem)))
-                       (when (and titleEl (get snap :view))
-                         (put titleEl :textContent (or (get (get snap :view) :label) nextView)))
-                       (when countEl
-                         (put countEl :textContent (str (get rendered :totalCount)))))
+                     (when (and titleEl (get snap :view))
+                       (put titleEl :textContent (or (get (get snap :view) :label) nextView)))
+                     (funcall syncDateVisibility (get snap :view))
+                     (funcall rerenderStream)
                      (when (and background streamEl)
                        (put streamEl :scrollTop prevScroll)))))
             (when (not background)
+              (when activeJobId (funcall cancelActiveLoad t))
               (put state :view nextView)
               (when viewSelectEl (put viewSelectEl :value nextView))
+              (let ((links (js-call doc :querySelectorAll ".oa-view-link")) (li 0))
+                (while (< li (js-length links))
+                  (let ((lnk (aref links li)))
+                    (if (= (js-call lnk :getAttribute "data-oa-view-key") nextView)
+                      (js-call lnk :setAttribute "aria-current" "page")
+                      (js-call lnk :removeAttribute "aria-current")))
+                  (setq li (1+ li))))
+              (funcall syncDateVisibility nil)
               (when (and http (get http :updateQueryParams))
                 (js-call http :updateQueryParams
                   (js-object :view nextView :span (get state :span) :date (get state :date) :q (get state :query))
-                  (js-object :replace t)))
-              (renderTabStrip doc tabBarEl state prefix (lambda (k) (funcall loadView k (js-object)))))
+                  (js-object :replace t))))
             (if cached
               (funcall applySnap cached)
-              (js-call
+              (let* ((jobId (makeJobId))
+                     (abort (when (js* "typeof AbortController !== 'undefined'")
+                              (new globalThis.AbortController)))
+                     (fetchOpts (if abort (js-object :signal (get abort :signal)) (js-object))))
+                (setq activeJobId jobId)
+                (setq activeAbort abort)
+                (put state :pending t)
+                (funcall ensureLoadingBar)
+                (when loadingTextEl
+                  (put loadingTextEl :textContent (str "Loading " nextView " in background…")))
+                (setHidden loadingBarEl false)
                 (js-call
-                  (js-call http :fetchJson
-                    (str prefix "/api/views/"
-                         (js-call (js* "globalThis") :encodeURIComponent nextView)
-                         "?span=" (js-call (js* "globalThis") :encodeURIComponent (get state :span))
-                         "&date=" (js-call (js* "globalThis") :encodeURIComponent (get state :date))))
-                  :then (lambda (snap)
-                          (js-call (get state :cache) :set ck snap)
-                          (when (= nextView (get state :view))
-                            (funcall applySnap snap))))
-                :catch (lambda (_err) nil))))))
+                  (js-call
+                    (js-call http :fetchJson
+                      (str prefix "/api/views/"
+                           (js-call (js* "globalThis") :encodeURIComponent nextView)
+                           "?span=" (js-call (js* "globalThis") :encodeURIComponent (get state :span))
+                           "&date=" (js-call (js* "globalThis") :encodeURIComponent (get state :date))
+                           "&q=" (js-call (js* "globalThis") :encodeURIComponent (get state :query))
+                           "&jobId=" (js-call (js* "globalThis") :encodeURIComponent jobId))
+                      fetchOpts)
+                    :then (lambda (snap)
+                            (when (= activeJobId jobId)
+                              (setq activeJobId nil)
+                              (setq activeAbort nil)
+                              (js-call (get state :cache) :set ck snap)
+                              (when (= nextView (get state :view))
+                                (funcall applySnap snap)))))
+                  :catch (lambda (err)
+                           (when (= activeJobId jobId)
+                             (setq activeJobId nil)
+                             (setq activeAbort nil)
+                             (put state :pending false)
+                             (setHidden loadingBarEl t)
+                             (let ((msg (or (and err (get err :message)) "Agenda load failed.")))
+                               (notifyToast doc dom
+                                 (if (and err (= (get err :name) "AbortError"))
+                                   "Agenda load cancelled."
+                                   msg)
+                                 (if (and err (= (get err :name) "AbortError")) "warning" "error"))
+                               (funcall rerenderStream))))))))))
       (setq refreshCatalog
         (lambda ()
           (js-call
@@ -421,31 +746,69 @@
               (js-call http :fetchJson (str prefix "/api/views"))
               :then (lambda (data)
                       (put state :views (or (get data :views) (js-array)))
-                      (renderTabStrip doc tabBarEl state prefix (lambda (k) (funcall loadView k (js-object))))
-                      (funcall syncPinButtons)))
-            :catch (lambda (_err) nil))))
-      (when (and tabBarEl tabsMod (get tabsMod :createTabs))
-        (setq tabsCtrl
-          (js-call tabsMod :createTabs
-            (js-object :root tabBarEl :preventDefault t
-                       :onActivate (lambda (k) (funcall loadView k (js-object)))))))
+                      (funcall syncDateVisibility nil)))
+            :catch (lambda (err)
+                     (notifyToast doc dom
+                       (str "Could not refresh agenda catalog: " (or (and err (get err :message)) err))
+                       "error")))))
+      ;; Wire sidebar and layout toggles.
+      (when navToggleBtn
+        (js-call navToggleBtn :addEventListener "click"
+          (lambda ()
+            (let ((isCollapsed (= (js-call workspaceEl :getAttribute "data-navigation-collapsed") "true")))
+              (funcall setNavCollapsed (not isCollapsed))))))
+      (when inspectorToggleBtn
+        (js-call inspectorToggleBtn :addEventListener "click"
+          (lambda () (funcall setDetailsPane (not (get state :detailsPane))))))
+      (when optDetailsEl
+        (js-call optDetailsEl :addEventListener "change"
+          (lambda () (funcall setDetailsPane (not (not (get optDetailsEl :checked)))))))
+      (when optInlineEl
+        (js-call optInlineEl :addEventListener "change"
+          (lambda () (funcall setInlineBody (not (not (get optInlineEl :checked)))))))
+      (when cancelLoadBtn
+        (js-call cancelLoadBtn :addEventListener "click"
+          (lambda () (funcall cancelActiveLoad false))))
+      ;; Wire filter popover open/close.
+      (when filterToggleBtn
+        (js-call filterToggleBtn :addEventListener "click"
+          (lambda ()
+            (let ((open (= (js-call appEl :getAttribute "data-filter-open") "true")))
+              (funcall setFilterOpen (not open))))))
+      (when (and filterPopoverEl filterToggleBtn)
+        (js-call doc :addEventListener "click"
+          (lambda (ev)
+            (let ((target (get ev :target)))
+              (when (and (= (js-call appEl :getAttribute "data-filter-open") "true")
+                         target
+                         (not (js-call filterPopoverEl :contains target))
+                         (not (js-call filterToggleBtn :contains target)))
+                (funcall setFilterOpen false))))))
+      (when clearFiltersBtn
+        (js-call clearFiltersBtn :addEventListener "click" clearAllFilters))
       (when filterFormEl
         (js-call filterFormEl :addEventListener "submit"
           (lambda (ev)
             (js-call ev :preventDefault)
             (when spanSelectEl (put state :span (get spanSelectEl :value)))
             (when dateInputEl (put state :date (get dateInputEl :value)))
+            (when prioSelectEl (put state :priorityFilter (get prioSelectEl :value)))
             (when queryInputEl (put state :query (get queryInputEl :value)))
+            (funcall setFilterOpen false)
             (funcall loadView (if viewSelectEl (get viewSelectEl :value) (get state :view)) (js-object)))))
       (when queryInputEl
         (js-call queryInputEl :addEventListener "input"
           (lambda ()
             (put state :query (get queryInputEl :value))
-            (renderStream doc streamEl state prefix selectItem))))
+            (funcall rerenderStream))))
+      (when prioSelectEl
+        (js-call prioSelectEl :addEventListener "change"
+          (lambda ()
+            (put state :priorityFilter (get prioSelectEl :value))
+            (funcall rerenderStream))))
       (when refreshBtn
         (js-call refreshBtn :addEventListener "click"
-          (lambda ()
-            (funcall loadView (get state :view) (js-object :force t)))))
+          (lambda () (funcall loadView (get state :view) (js-object :force t)))))
       (when prevBtn
         (js-call prevBtn :addEventListener "click"
           (lambda (ev)
@@ -467,16 +830,18 @@
             (put state :date (shiftIsoDate (get state :date) (spanStepDays (get state :span))))
             (when dateInputEl (put dateInputEl :value (get state :date)))
             (funcall loadView (get state :view) (js-object)))))
-      (let ((pinBtns (js-call doc :querySelectorAll "[data-oa-pin]")) (pi 0))
-        (while (< pi (js-length pinBtns))
-          (let* ((btn (aref pinBtns pi))
-                 (key (js-call btn :getAttribute "data-oa-pin")))
-            (js-call btn :addEventListener "click"
-              (lambda ()
-                (js-call (get state :tabStore) :togglePin key)
-                (funcall syncPinButtons)
-                (renderTabStrip doc tabBarEl state prefix (lambda (k) (funcall loadView k (js-object)))))))
-          (setq pi (1+ pi))))
+      ;; Intercept sidebar view links for smooth non-reloading navigation.
+      (let ((viewLinks (js-call doc :querySelectorAll ".oa-view-link")) (vi 0))
+        (while (< vi (js-length viewLinks))
+          (let* ((lnk (aref viewLinks vi))
+                 (k (js-call lnk :getAttribute "data-oa-view-key")))
+            (js-call lnk :addEventListener "click"
+              (lambda (ev)
+                (when (and ev (not (get ev :metaKey)) (not (get ev :ctrlKey)) (not (get ev :shiftKey)))
+                  (js-call ev :preventDefault)
+                  (funcall loadView k (js-object))))))
+          (setq vi (1+ vi))))
+      ;; Quick filter chips: clicking active non-default chip restores "all".
       (let ((filterRoot (js-call doc :getElementById "oa-quick-filters")))
         (when (and filterRoot dom (get dom :bindToggleGroup))
           (js-call dom :bindToggleGroup
@@ -484,71 +849,127 @@
             "data-value"
             (lambda (val _btn)
               (put state :quickFilter (or val "all"))
-              (renderStream doc streamEl state prefix selectItem)))))
-      (let ((pickerEl (js-call doc :getElementById "oa-view-picker")))
-        (when (and pickerEl (get runtime :popupMenu))
-          (js-call (get runtime :popupMenu) :createPopupMenu
-            (js-object :root pickerEl :document doc
-                       :onSelect (lambda (val _item)
-                                   (when val (funcall loadView val (js-object))))))))
+              (funcall rerenderStream))
+            (js-object :allowDeselect t :defaultValue "all"))))
+      ;; Two-pane command palette with views, filters, settings, and actions.
       (let ((cmdDialog (js-call doc :getElementById "oa-commander"))
             (cmdTrigger (js-call doc :getElementById "oa-commander-trigger"))
             (mobViewsBtn (js-call doc :getElementById "oa-mobile-views-btn")))
         (when (and cmdDialog (get runtime :commandMenu))
-          (let ((menu (js-call (get runtime :commandMenu) :createCommandMenu
-                        (js-object
-                          :document doc
-                          :dialog cmdDialog
-                          :trigger cmdTrigger
-                          :shortcut false
-                          :items (lambda () (get state :views))
-                          :search (lambda (v q)
-                                    (let ((needle (js-call (js-call (or q "") :trim) :toLowerCase))
-                                          (hay (js-call (str (or (get v :key) "") " " (or (get v :label) "") " " (or (get v :group) "")) :toLowerCase)))
-                                      (or (= needle "") (>= (js-call hay :indexOf needle) 0))))
-                          :renderItem (lambda (v)
-                                        (let ((btn (js-call doc :createElement "button"))
-                                              (kEl (js-call doc :createElement "span"))
-                                              (lEl (js-call doc :createElement "span")))
-                                          (put btn :type "button")
-                                          (put btn :className "oa-cmd-item")
-                                          (put kEl :className "oa-cmd-key")
-                                          (put kEl :textContent (or (get v :key) ""))
-                                          (put lEl :textContent (or (get v :label) ""))
-                                          (js-call btn :appendChild kEl)
-                                          (js-call btn :appendChild lEl)
-                                          btn))
-                          :onSelect (lambda (v) (funcall loadView (get v :key) (js-object)))))))
+          (let ((actions
+                  (js-object
+                    :openView (lambda (k) (funcall loadView k (js-object)))
+                    :openFilter (lambda () (funcall setFilterOpen t))
+                    :setQuickFilter (lambda (val)
+                                      (put state :quickFilter val)
+                                      (let ((chips (js-call doc :querySelectorAll "#oa-quick-filters [data-value]")) (ci 0))
+                                        (while (< ci (js-length chips))
+                                          (let ((c (aref chips ci)))
+                                            (js-call c :setAttribute "aria-pressed"
+                                              (if (= (js-call c :getAttribute "data-value") val) "true" "false")))
+                                          (setq ci (1+ ci))))
+                                      (funcall rerenderStream))
+                    :clearFilters clearAllFilters
+                    :toggleNav (lambda ()
+                                 (let ((c (= (js-call workspaceEl :getAttribute "data-navigation-collapsed") "true")))
+                                   (funcall setNavCollapsed (not c))))
+                    :toggleDetailsPane (lambda () (funcall setDetailsPane (not (get state :detailsPane))))
+                    :toggleInlineBody (lambda () (funcall setInlineBody (not (get state :inlineBody))))
+                    :setTheme (lambda (th) (when displayCtrl (js-call displayCtrl :applyTheme th)))
+                    :setFont (lambda (fn) (when displayCtrl (js-call displayCtrl :applyFont fn)))
+                    :refresh (lambda () (funcall loadView (get state :view) (js-object :force t)))))
+                (menu nil))
+            (setq menu
+              (js-call (get runtime :commandMenu) :createCommandMenu
+                (js-object
+                  :document doc
+                  :dialog cmdDialog
+                  :trigger cmdTrigger
+                  :items (lambda () (buildCommandItems state actions))
+                  :search (lambda (it q)
+                            (let ((needle (js-call (js-call (or q "") :trim) :toLowerCase))
+                                  (hay (js-call (str (or (get it :key) "") " " (or (get it :label) "") " "
+                                                     (or (get it :group) "") " " (or (get it :kind) ""))
+                                                :toLowerCase)))
+                              (or (= needle "") (>= (js-call hay :indexOf needle) 0))))
+                  :renderItem (lambda (it)
+                                (let ((btn (js-call doc :createElement "button"))
+                                      (kEl (js-call doc :createElement "span"))
+                                      (lEl (js-call doc :createElement "span"))
+                                      (kindEl (js-call doc :createElement "span")))
+                                  (put btn :type "button")
+                                  (put btn :className "oa-cmd-item")
+                                  (put kEl :className "oa-cmd-key")
+                                  (put kEl :textContent (or (get it :key) ""))
+                                  (put lEl :textContent (or (get it :label) ""))
+                                  (put kindEl :className "oa-cmd-kind")
+                                  (put kindEl :textContent (or (get it :group) (get it :kind) ""))
+                                  (js-call btn :appendChild kEl)
+                                  (js-call btn :appendChild lEl)
+                                  (js-call btn :appendChild kindEl)
+                                  btn))
+                  :renderPreview (lambda (it previewEl)
+                                   (put previewEl :textContent "")
+                                   (if (not it)
+                                     (let ((p (js-call doc :createElement "p")))
+                                       (put p :className "oa-cmd-preview-desc")
+                                       (put p :textContent "No item selected.")
+                                       (js-call previewEl :appendChild p))
+                                     (let ((h (js-call doc :createElement "h3"))
+                                           (d (js-call doc :createElement "p"))
+                                           (meta (js-call doc :createElement "p")))
+                                       (put h :className "oa-cmd-preview-title")
+                                       (put h :textContent (or (get it :label) ""))
+                                       (put d :className "oa-cmd-preview-desc")
+                                       (put d :textContent (or (get it :description) ""))
+                                       (put meta :className "oa-cmd-key")
+                                       (put meta :textContent (str (or (get it :group) "") " · " (or (get it :key) "")))
+                                       (js-call previewEl :appendChild h)
+                                       (js-call previewEl :appendChild d)
+                                       (js-call previewEl :appendChild meta))))
+                  :onSelect (lambda (it)
+                              (when (and it (get it :run)) (funcall (get it :run)))))))
             (when mobViewsBtn
               (js-call mobViewsBtn :addEventListener "click" (lambda () (js-call menu :open))))
             (js-call doc :addEventListener "keydown"
               (lambda (ev)
-                (when (and (not (get ev :isComposing))
-                           (not (isTextInput (get ev :target)))
-                           (not (get ev :ctrlKey)) (not (get ev :metaKey)) (not (get ev :altKey)))
-                  (let ((key (get ev :key)))
+                (let ((key (get ev :key)))
+                  (when (and (= key "Escape")
+                             (= (js-call appEl :getAttribute "data-filter-open") "true"))
+                    (funcall setFilterOpen false)
+                    (when filterToggleBtn (js-call filterToggleBtn :focus)))
+                  (when (and (not (get ev :isComposing))
+                             (not (isTextInput (get ev :target)))
+                             (not (get ev :ctrlKey)) (not (get ev :metaKey)) (not (get ev :altKey)))
                     (cond
                       ((= key "/")
-                       (when queryInputEl (js-call ev :preventDefault) (js-call queryInputEl :focus)))
+                       (js-call ev :preventDefault)
+                       (funcall setFilterOpen t))
                       ((= key "v")
                        (js-call ev :preventDefault) (js-call menu :open))
                       ((= key "r")
                        (js-call ev :preventDefault) (funcall loadView (get state :view) (js-object :force t)))
                       ((= key "t")
-                       (js-call ev :preventDefault)
-                       (put state :date (todayIso))
-                       (when dateInputEl (put dateInputEl :value (get state :date)))
-                       (funcall loadView (get state :view) (js-object)))
+                       (let ((active (findActiveView state (get state :view))))
+                         (when (and active (get active :isDateBased))
+                           (js-call ev :preventDefault)
+                           (put state :date (todayIso))
+                           (when dateInputEl (put dateInputEl :value (get state :date)))
+                           (funcall loadView (get state :view) (js-object)))))
                       ((= key "[")
-                       (js-call ev :preventDefault)
-                       (put state :date (shiftIsoDate (get state :date) (- (spanStepDays (get state :span)))))
-                       (when dateInputEl (put dateInputEl :value (get state :date)))
-                       (funcall loadView (get state :view) (js-object)))
+                       (let ((active (findActiveView state (get state :view))))
+                         (when (and active (get active :isDateBased))
+                           (js-call ev :preventDefault)
+                           (put state :date (shiftIsoDate (get state :date) (- (spanStepDays (get state :span)))))
+                           (when dateInputEl (put dateInputEl :value (get state :date)))
+                           (funcall loadView (get state :view) (js-object)))))
                       ((= key "]")
-                       (js-call ev :preventDefault)
-                       (put state :date (shiftIsoDate (get state :date) (spanStepDays (get state :span))))
-                       (when dateInputEl (put dateInputEl :value (get state :date)))
-                       (funcall loadView (get state :view) (js-object)))
+                       (let ((active (findActiveView state (get state :view))))
+                         (when (and active (get active :isDateBased))
+                           (js-call ev :preventDefault)
+                           (put state :date (shiftIsoDate (get state :date) (spanStepDays (get state :span))))
+                           (when dateInputEl (put dateInputEl :value (get state :date)))
+                           (funcall loadView (get state :view) (js-object)))))
                       ((or (= key "j") (= key "k"))
                        (let* ((items (js-call doc :querySelectorAll ".oa-item .oa-item-select"))
                               (len (js-length items)))
@@ -586,23 +1007,19 @@
       (js-call
         (js-call globalThis.Promise :all
           (js-array
-            (loadModule "/_webx/assets/tabs.mjs")
             (loadModule "/_webx/assets/http.mjs")
             (loadModule "/_webx/assets/dom.mjs")
             (loadModule "/_webx/assets/ws.mjs")
             (loadModule "/_webx/assets/mobile.mjs")
-            (loadModule "/_webx/assets/popup-menu.mjs")
             (loadModule "/_webx/assets/command-menu.mjs")))
         :then (lambda (mods)
                 (mount doc prefix
                   (js-object
-                    :tabs (aref mods 0)
-                    :http (aref mods 1)
-                    :dom (aref mods 2)
-                    :ws (aref mods 3)
-                    :mobile (aref mods 4)
-                    :popupMenu (aref mods 5)
-                    :commandMenu (aref mods 6)))))
+                    :http (aref mods 0)
+                    :dom (aref mods 1)
+                    :ws (aref mods 2)
+                    :mobile (aref mods 3)
+                    :commandMenu (aref mods 4)))))
       :catch (lambda (err)
                (when (js* "typeof console !== 'undefined' && console && console.error")
                  (js-call (js* "console") :error "orgx-agenda boot failed:" err)))))
@@ -620,7 +1037,7 @@
     filterSnapshotSections
     viewUrl
     initialState
-    renderTabStrip
+    buildCommandItems
     renderStream
     mount
     boot))

@@ -13,8 +13,47 @@
 
 (require 'orgx-web-agenda-model)
 (require 'orgx-web-agenda-ui)
+(require 'json)
+(require 'url-util)
 (require 'webx)
 (require 'webx-resource)
+
+(defconst orgx-web-agenda-routes--last-view-cookie
+  "orgx-agenda-last-view"
+  "Cookie storing the user's most recently visited agenda view key.")
+
+(defun orgx-web-agenda-routes--cookie-value (request name)
+  "Return cookie NAME from REQUEST's Cookie header, or nil."
+  (when-let* ((header (and request (webx-request-header request "Cookie")))
+              (parts (split-string header ";" t "[ \t]+")))
+    (seq-some (lambda (part)
+                (when-let* ((pos (string-search "=" part))
+                            ((string= (substring part 0 pos) name)))
+                  (url-unhex-string (substring part (1+ pos)))))
+              parts)))
+
+(defun orgx-web-agenda-routes--set-last-view-cookie (resp prefix view-key)
+  "Attach `Set-Cookie' for VIEW-KEY to RESP under mount PREFIX."
+  (when (and resp (stringp view-key) (not (string-empty-p view-key)))
+    (let* ((base (string-remove-suffix "/" (or prefix "/agenda")))
+           (cookie (format "%s=%s; Path=%s/; Max-Age=2592000; SameSite=Lax"
+                           orgx-web-agenda-routes--last-view-cookie
+                           (url-hexify-string view-key)
+                           base))
+           (headers (webx-response-headers resp)))
+      (setf (webx-response-headers resp)
+            (cons (cons "Set-Cookie" cookie) headers))))
+  resp)
+
+(defun orgx-web-agenda-routes--resolve-default-view (request catalog)
+  "Choose default view key from REQUEST cookie or CATALOG default."
+  (let* ((cookie-key (orgx-web-agenda-routes--cookie-value
+                      request orgx-web-agenda-routes--last-view-cookie))
+         (views (append (plist-get catalog :views) nil)))
+    (if (and cookie-key
+             (seq-some (lambda (v) (equal (plist-get v :key) cookie-key)) views))
+        cookie-key
+      (plist-get catalog :defaultView))))
 
 (defun orgx-web-agenda-routes--html-view (request key)
   "Render SSR HTML agenda view KEY for REQUEST."
@@ -22,14 +61,40 @@
       (let* ((catalog (orgx-web-agenda-views-payload))
              (view-key (if (and key (not (string-empty-p key)))
                            key
-                         (plist-get catalog :defaultView)))
+                         (orgx-web-agenda-routes--resolve-default-view request catalog)))
              (span (webx-request-query-param request "span"))
              (date (webx-request-query-param request "date"))
              (query (webx-request-query-param request "q"))
-             (snapshot (orgx-web-agenda-render-view
+             (sync-p (equal (webx-request-query-param request "sync") "1"))
+             (cached (unless sync-p
+                       (orgx-web-agenda-cached-view
                         view-key :span span :date date :query query)))
-        (webx-html (orgx-web-agenda-ui-page
-                    (webx-request-prefix request) catalog snapshot)))
+             (defer-p (and (not cached)
+                           (not sync-p)
+                           (eq (orgx-web-agenda-async-strategy) 'subprocess)))
+             (snapshot
+              (cond
+               (cached cached)
+               (defer-p
+                (let ((view (orgx-web-agenda-find-view view-key)))
+                  (unless view
+                    (signal 'orgx-web-agenda-not-found (list view-key)))
+                  (list :view view
+                        :span (orgx-web-agenda--validate-span span)
+                        :startDate (orgx-web-agenda--validate-date date)
+                        :query (string-trim (or query ""))
+                        :totalCount 0
+                        :sections []
+                        :pending t
+                        :denotePrefix (orgx-web-paths-app-prefix 'denote)
+                        :capturePrefix (orgx-web-paths-app-prefix 'orgx-web)
+                        :warnings [])))
+               (t (orgx-web-agenda-render-view
+                   view-key :span span :date date :query query))))
+             (resp (webx-html (orgx-web-agenda-ui-page
+                               (webx-request-prefix request) catalog snapshot))))
+        (orgx-web-agenda-routes--set-last-view-cookie
+         resp (webx-request-prefix request) view-key))
     (orgx-web-agenda-not-found
      (webx-response-create :status 404
                            :headers '(("Content-Type" . "text/html; charset=utf-8"))
@@ -62,18 +127,67 @@
   "Return the agenda view catalog JSON payload."
   (orgx-web-agenda-views-payload))
 
+(defun orgx-web-agenda-routes--job-response (result prefix key)
+  "Convert async job RESULT plist into a `webx-response'."
+  (cond
+   ((eq (plist-get result :status) 'ok)
+    (orgx-web-agenda-routes--set-last-view-cookie
+     (webx-json (plist-get result :snapshot)) prefix key))
+   ((plist-get result :not-found)
+    (webx-error 404 (or (plist-get result :error) "Unknown agenda view")))
+   ((plist-get result :bad-request)
+    (webx-error 400 (or (plist-get result :error) "Bad request")))
+   ((plist-get result :cancelled)
+    (webx-response-create
+     :status 408
+     :headers '(("Content-Type" . "application/json; charset=utf-8"))
+     :body (json-encode
+            (list :error (or (plist-get result :error) "Agenda load cancelled.")
+                  :cancelled t))))
+   (t
+    (webx-error 500 (or (plist-get result :error) "Agenda load failed.")))))
+
 (defun orgx-web-agenda-routes-api-view (request)
   "Return rendered agenda snapshot JSON for resource `:id' in REQUEST."
-  (condition-case err
-      (let ((key (webx-request-param request "id"))
-            (span (webx-request-query-param request "span"))
-            (date (webx-request-query-param request "date"))
-            (query (webx-request-query-param request "q")))
-        (orgx-web-agenda-render-view key :span span :date date :query query))
-    (orgx-web-agenda-not-found
-     (webx-error 404 (format "Unknown agenda view: %s" (or (cadr err) ""))))
-    (user-error
-     (webx-error 400 (error-message-string err)))))
+  (let ((key (webx-request-param request "id"))
+        (span (webx-request-query-param request "span"))
+        (date (webx-request-query-param request "date"))
+        (query (webx-request-query-param request "q"))
+        (job-id (webx-request-query-param request "jobId"))
+        (prefix (webx-request-prefix request)))
+    (if (and (or (plist-get (webx-request-state request) :webx-respond)
+                 (and (boundp 'webx-respond-function) webx-respond-function))
+             (not (eq (orgx-web-agenda-async-strategy) 'sync)))
+        (progn
+          (orgx-web-agenda-render-view-async
+           key
+           (lambda (result)
+             (webx-respond
+              request
+              (orgx-web-agenda-routes--job-response result prefix key)))
+           :span span :date date :query query :job-id job-id)
+          :async)
+      (condition-case err
+          (orgx-web-agenda-routes--set-last-view-cookie
+           (webx-json
+            (orgx-web-agenda-render-view key :span span :date date :query query))
+           prefix key)
+        (orgx-web-agenda-not-found
+         (webx-error 404 (format "Unknown agenda view: %s" (or (cadr err) ""))))
+        (user-error
+         (webx-error 400 (error-message-string err)))
+        (quit
+         (orgx-web-agenda-routes--job-response
+          '(:status error :cancelled t :error "Agenda load cancelled in Emacs.")
+          prefix key))))))
+
+(defun orgx-web-agenda-routes-api-cancel-job (request)
+  "Cancel an in-flight background agenda job identified by `:id'."
+  (let* ((job-id (webx-request-param request "id"))
+         (cancelled (orgx-web-agenda-cancel-job
+                     job-id "Agenda load cancelled by user.")))
+    (webx-json (list :jobId job-id
+                     :cancelled (if cancelled t :false)))))
 
 (defun orgx-web-agenda-routes-api-entry (request)
   "Return heading body and drawers detail JSON for `:id' and `?file='."
@@ -96,6 +210,7 @@
    (list
     (webx-route 'GET "/" #'orgx-web-agenda-routes-index 'agenda-index)
     (webx-route 'GET "/v/:key" #'orgx-web-agenda-routes-view-html 'agenda-view)
+    (webx-route 'POST "/api/jobs/:id/cancel" #'orgx-web-agenda-routes-api-cancel-job 'agenda-job-cancel)
     (webx-route 'GET "/api/entries/:id" #'orgx-web-agenda-routes-api-entry 'agenda-entry))
    (webx-resource-routes
     "/api/views"

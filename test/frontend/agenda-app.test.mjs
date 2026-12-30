@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import {
+  buildCommandItems,
   filterSnapshotSections,
   itemMatches,
   renderStream,
-  renderTabStrip,
   shiftIsoDate,
   spanStepDays,
   viewUrl,
@@ -87,7 +87,7 @@ describe("orgx.agendaApp", () => {
     );
   });
 
-  test("itemMatches and filterSnapshotSections filter by quick chip and text", () => {
+  test("itemMatches and filterSnapshotSections filter by quick chip, priority, file, and text", () => {
     const snap = {
       sections: [
         {
@@ -102,50 +102,61 @@ describe("orgx.agendaApp", () => {
         },
       ],
     };
-    expect(itemMatches(snap.sections[0].items[0], "priority", "ship")).toBe(true);
-    expect(itemMatches(snap.sections[0].items[1], "priority", "")).toBe(false);
-    expect(filterSnapshotSections(snap, "scheduled", "").totalCount).toBe(1);
-    expect(filterSnapshotSections(snap, "deadline", "").totalCount).toBe(1);
-    expect(filterSnapshotSections(snap, "todo", "ops").totalCount).toBe(1);
-    expect(filterSnapshotSections(snap, "all", "nonexistent").totalCount).toBe(0);
+    expect(itemMatches(snap.sections[0].items[0], "todo", "ship", "A", "work.org")).toBe(true);
+    expect(itemMatches(snap.sections[0].items[0], "all", "", "B", "")).toBe(false);
+    expect(itemMatches(snap.sections[0].items[1], "all", "", "", "work.org")).toBe(false);
+    expect(filterSnapshotSections(snap, "scheduled", "", "", "").totalCount).toBe(1);
+    expect(filterSnapshotSections(snap, "deadline", "", "", "").totalCount).toBe(1);
+    expect(filterSnapshotSections(snap, "todo", "ops", "", "").totalCount).toBe(1);
+    expect(filterSnapshotSections(snap, "all", "", "B", "").totalCount).toBe(1);
+    expect(filterSnapshotSections(snap, "all", "", "", "home.org").totalCount).toBe(1);
+    expect(filterSnapshotSections(snap, "all", "nonexistent", "", "").totalCount).toBe(0);
   });
 
-  test("renderTabStrip reflects pinned/open tab store and invokes onSelect", () => {
-    const doc = makeDoc();
-    const tabBar = doc.createElement("nav");
-    const store = makeFakeTabStore(["a", "dc"]);
+  test("buildCommandItems includes views, filters, settings, and actions", () => {
     const state = {
-      view: "t",
-      span: "week",
-      date: "2026-12-30",
-      query: "",
-      tabStore: store,
-      views: [
-        { key: "a", label: "Agenda" },
-        { key: "dc", label: "Combined" },
-        { key: "t", label: "All TODOs" },
-      ],
+      views: [{ key: "dc", label: "Denote Composite", group: "Denote", annotation: "block" }],
+      detailsPane: false,
+      inlineBody: true,
     };
-    let picked = null;
-    renderTabStrip(doc, tabBar, state, "/agenda", (k) => { picked = k; });
-    expect(tabBar.children.map((n) => n.getAttribute("data-webx-tab"))).toEqual(["a", "dc", "t"]);
-    expect(tabBar.children[2].getAttribute("aria-current")).toBe("page");
-    tabBar.children[1].emit("click");
-    expect(picked).toBe("dc");
+    const noop = () => {};
+    const items = buildCommandItems(state, {
+      openView: noop,
+      openFilter: noop,
+      setQuickFilter: noop,
+      clearFilters: noop,
+      toggleNav: noop,
+      toggleDetailsPane: noop,
+      toggleInlineBody: noop,
+      setTheme: noop,
+      setFont: noop,
+      refresh: noop,
+    });
+    expect(items.some((i) => i.kind === "view" && i.key === "dc")).toBe(true);
+    expect(items.some((i) => i.kind === "filter")).toBe(true);
+    expect(items.some((i) => i.kind === "setting" && i.label.includes("Show entry details"))).toBe(true);
+    expect(items.some((i) => i.kind === "setting" && i.label.includes("Disable inline entry"))).toBe(true);
+    expect(items.some((i) => i.kind === "action" && i.label.includes("Refresh"))).toBe(true);
   });
 
-  test("renderStream shows empty state when no items match and renders Denote links safely", () => {
+  test("renderStream right-aligns tags/capture icon and filters by file click", () => {
     const doc = makeDoc();
     const stream = doc.createElement("div");
     const emptyState = {
       snapshot: { sections: [] },
       quickFilter: "all",
+      priorityFilter: "",
+      fileFilter: "",
       query: "",
       selectedId: "",
+      pending: false,
+      inlineBody: false,
       denotePrefix: "/denote",
       capturePrefix: "/capture",
+      detailCache: new Map(),
+      expandedInline: new Set(),
     };
-    renderStream(doc, stream, emptyState, "/agenda", () => {});
+    renderStream(doc, stream, emptyState, "/agenda", () => {}, () => {}, () => {});
     expect(stream.children[0].className).toBe("webx-empty-state");
 
     const populated = {
@@ -164,7 +175,7 @@ describe("orgx.agendaApp", () => {
                 headlinePath: "Task",
                 todo: "TODO",
                 priority: "A",
-                title: "See [[denote:123][Plan]]",
+                title: "See [[denote:123][Plan [7a]]]",
                 tags: ["web"],
                 category: "dev",
               },
@@ -174,11 +185,19 @@ describe("orgx.agendaApp", () => {
       },
     };
     let clicked = null;
-    renderStream(doc, stream, populated, "/agenda", (it) => { clicked = it; });
+    let filteredFile = null;
+    renderStream(doc, stream, populated, "/agenda", (it) => { clicked = it; }, (f) => { filteredFile = f; }, () => {});
     const sec = stream.children[0];
     expect(sec.className).toContain("oa-section--today");
-    const btn = sec.children[1].children[0].children[0].children[2];
-    btn.emit("click");
+    const li = sec.children[1].children[0];
+    const top = li.children[0];
+    const meta = li.children[1];
+    const right = top.children[top.children.length - 1];
+    expect(right.className).toBe("oa-item-right");
+    expect(right.children[1].className).toBe("oa-capture-icon");
+    top.children[2].emit("click");
     expect(clicked.id).toBe("x1");
+    meta.children[0].emit("click");
+    expect(filteredFile).toBe("a.org");
   });
 });

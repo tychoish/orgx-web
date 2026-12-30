@@ -75,6 +75,24 @@ describe("orgx.orgRender", () => {
     ]);
   });
 
+  test("appendOrgTextWithLinks handles bracketed series IDs and ZWSP in denote links", () => {
+    const doc = makeDoc();
+    const wrap = doc.createElement("div");
+    appendOrgTextWithLinks(
+      doc,
+      wrap,
+      "modex: [[denote:20261222T223315][Declarative managed minor mode macro [7a8i]\u200b]] and [[denote:1][Alpha [3b]]]!",
+      "/denote",
+      "/capture",
+    );
+    const links = wrap.children.filter((n) => n.tagName === "a");
+    expect(links).toHaveLength(2);
+    expect(links[0].href).toBe("/denote/n/20261222T223315");
+    expect(links[0].textContent).toBe("Declarative managed minor mode macro [7a8i]\u200b");
+    expect(links[1].href).toBe("/denote/n/1");
+    expect(links[1].textContent).toBe("Alpha [3b]");
+  });
+
   test("renderDrawers renders properties and text drawers", () => {
     const doc = makeDoc();
     const node = {

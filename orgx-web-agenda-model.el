@@ -16,6 +16,7 @@
 
 (require 'calendar)
 (require 'cl-lib)
+(require 'logx)
 (require 'map)
 (require 'org)
 (require 'org-agenda)
@@ -56,6 +57,30 @@ in `annotated-completing-read-history' under key `orgx-agenda-view'."
 (defcustom orgx-web-agenda-cache-max-entries 32
   "Maximum number of rendered agenda snapshots retained in memory."
   :type 'integer)
+
+(defcustom orgx-web-agenda-async-mode 'auto
+  "Execution strategy for web agenda view rendering.
+`auto' uses a background Emacs subprocess when running interactively
+and synchronous execution in batch mode.  `subprocess' always spawns a
+background worker process, `timer' yields via `run-with-timer', and
+`sync' runs inline."
+  :type '(choice (const :tag "Auto" auto)
+                 (const :tag "Background subprocess" subprocess)
+                 (const :tag "Incremental timer" timer)
+                 (const :tag "Synchronous" sync)))
+
+(defcustom orgx-web-agenda-timeout-seconds 60
+  "Maximum seconds a background agenda worker may run before cancellation."
+  :type 'integer)
+
+(defvar orgx-web-agenda--jobs (make-hash-table :test #'equal)
+  "Active background agenda jobs keyed by job ID.")
+
+(defvar orgx-web-agenda--jobs-by-key (make-hash-table :test #'equal)
+  "Active background agenda job IDs keyed by cache key.")
+
+(defvar orgx-web-agenda--job-seq 0
+  "Monotonic sequence counter for background agenda jobs.")
 
 (declare-function orgx--agenda-view-settings "orgx")
 (declare-function orgx--agenda-view-annotation "orgx")
@@ -115,16 +140,56 @@ in `annotated-completing-read-history' under key `orgx-agenda-view'."
                        header)))
          "  ")))))
 
+(defun orgx-web-agenda--denote-entry-p (entry)
+  "Return non-nil when agenda command ENTRY targets Denote files."
+  (let* ((key (or (car entry) ""))
+         (label (downcase (or (cadr entry) "")))
+         (type (when (>= (length entry) 3) (nth 2 entry)))
+         (settings (orgx-web-agenda--entry-settings entry))
+         (files-form (cadr (assq 'org-agenda-files settings)))
+         (files-str (downcase (if files-form (format "%S" files-form) "")))
+         (type-str (downcase (if (symbolp type) (symbol-name type) ""))))
+    (or (string-search "denote" label)
+        (string-search "denote" files-str)
+        (string-prefix-p "orgx-denote" type-str)
+        (and (string-prefix-p "d" key)
+             (assq 'org-agenda-files settings)))))
+
+(defun orgx-web-agenda--date-based-entry-p (entry)
+  "Return non-nil when agenda command ENTRY is a date-based calendar view."
+  (let ((key (car entry))
+        (type (when (>= (length entry) 3) (nth 2 entry))))
+    (cond
+     ((< (length entry) 3) (equal key "a"))
+     ((memq type '(agenda agenda*)) t)
+     ((listp type)
+      (seq-some (lambda (block)
+                  (and (consp block) (memq (car block) '(agenda agenda*))))
+                type))
+     (t nil))))
+
+(defun orgx-web-agenda--requires-query-p (entry)
+  "Return non-nil when agenda command ENTRY is a query-driven view."
+  (let ((key (car entry))
+        (type (when (>= (length entry) 3) (nth 2 entry))))
+    (or (member key '("m" "s"))
+        (memq type '(search tags tags-todo)))))
+
 (defun orgx-web-agenda--entry-group (entry)
   "Return group label string for agenda command ENTRY."
-  (if (fboundp 'orgx--agenda-view-group)
-      (orgx--agenda-view-group entry)
-    (cond
-     ((< (length entry) 3) "Built-in")
-     ((assq 'org-agenda-files (orgx-web-agenda--entry-settings entry))
-      "File-scoped")
-     ((listp (nth 2 entry)) "Global: Block")
-     (t (format "Global: %s" (capitalize (format "%s" (nth 2 entry))))))))
+  (cond
+   ((< (length entry) 3)
+    (if (member (car entry) '("m" "s")) "Query" "Built-in"))
+   ((orgx-web-agenda--denote-entry-p entry) "Denote")
+   ((fboundp 'orgx--agenda-view-group)
+    (let ((g (orgx--agenda-view-group entry)))
+      (if (and (equal g "File-scoped") (orgx-web-agenda--denote-entry-p entry))
+          "Denote"
+        g)))
+   ((assq 'org-agenda-files (orgx-web-agenda--entry-settings entry))
+    "File-scoped")
+   ((listp (nth 2 entry)) "Global: Block")
+   (t (format "Global: %s" (capitalize (format "%s" (nth 2 entry)))))))
 
 (defun orgx-web-agenda--entry-kind (entry)
   "Return view kind string for agenda command ENTRY."
@@ -244,6 +309,8 @@ filling up to `orgx-web-agenda-default-tab-count' from built-in views."
                :kind (orgx-web-agenda--entry-kind entry)
                :annotation (or (orgx-web-agenda--entry-annotation entry) "")
                :hasCustomFiles (if (assq 'org-agenda-files settings) t :false)
+               :isDateBased (if (orgx-web-agenda--date-based-entry-p entry) t :false)
+               :requiresQuery (if (orgx-web-agenda--requires-query-p entry) t :false)
                :usageCount (if stat (car stat) 0)
                :pinned (if (member key pinned) t :false))))
      entries)))
@@ -565,6 +632,112 @@ TODAY-ISO is `YYYY-MM-DD' for computing `:isToday'."
       (clrhash orgx-web-agenda--cache))
     (setf (map-elt orgx-web-agenda--cache cache-key) value)))
 
+(defun orgx-web-agenda--empty-query-snapshot (view norm-span norm-date hint)
+  "Return an immediate empty snapshot for query VIEW with HINT text."
+  (list :view view
+        :generatedAt (format-time-string "%Y-%m-%dT%H:%M:%S%z")
+        :span norm-span
+        :startDate norm-date
+        :query ""
+        :totalCount 0
+        :sections []
+        :todoKeywords []
+        :hint hint
+        :denotePrefix (orgx-web-paths-app-prefix 'denote)
+        :capturePrefix (orgx-web-paths-app-prefix 'orgx-web)
+        :warnings []))
+
+(defun orgx-web-agenda--execute-view (key view files norm-span norm-date norm-query warnings)
+  "Run agenda view KEY over FILES non-interactively and return snapshot plist."
+  (let* ((buf-name (format " *orgx-web-agenda-%d*"
+                           (cl-incf orgx-web-agenda--buf-seq)))
+         (win-config (unless noninteractive
+                       (current-window-configuration)))
+         (today-iso (format-time-string "%Y-%m-%d"))
+         (span-sym (intern norm-span))
+         (parsed nil)
+         (cancelled nil))
+    (unwind-protect
+        (let ((org-agenda-buffer-name buf-name)
+              (org-agenda-buffer-tmp-name buf-name)
+              (org-agenda-sticky nil)
+              (org-agenda-window-setup 'nope)
+              (org-agenda-inhibit-startup t)
+              (org-agenda-skip-unavailable-files t)
+              (org-agenda-span span-sym)
+              (org-agenda-start-day norm-date)
+              (org-agenda-files files)
+              (inhibit-message t)
+              (noninteractive t))
+          (save-current-buffer
+            (cl-letf (((symbol-function 'display-buffer)
+                       (lambda (&rest _) nil))
+                      ((symbol-function 'pop-to-buffer)
+                       (lambda (buffer &rest _)
+                         (set-buffer (get-buffer-create buffer))))
+                      ((symbol-function 'switch-to-buffer-other-window)
+                       (lambda (buffer &rest _)
+                         (set-buffer (get-buffer-create buffer))))
+                      ((symbol-function 'delete-other-windows)
+                       (lambda (&rest _) nil))
+                      ((symbol-function 'read-string)
+                       (lambda (prompt &rest _)
+                         (user-error "Interactive prompt suppressed in web agenda: %s"
+                                     prompt)))
+                      ((symbol-function 'completing-read)
+                       (lambda (prompt &rest _)
+                         (user-error "Interactive prompt suppressed in web agenda: %s"
+                                     prompt)))
+                      ((symbol-function 'read-from-minibuffer)
+                       (lambda (prompt &rest _)
+                         (user-error "Interactive prompt suppressed in web agenda: %s"
+                                     prompt))))
+              (unless (with-local-quit
+                        (condition-case err
+                            (cond
+                             ((equal key "s")
+                              (org-search-view nil norm-query))
+                             ((equal key "m")
+                              (if (string-empty-p norm-query)
+                                  (org-tags-view nil "+TODO={.}")
+                                (org-tags-view nil norm-query)))
+                             (t
+                              (org-agenda nil key)))
+                          (error
+                           (push (format "Agenda error: %s" (error-message-string err))
+                                 warnings)))
+                        t)
+                (setq cancelled t))))
+          (when (not cancelled)
+            (let ((agenda-buf (get-buffer buf-name)))
+              (if (buffer-live-p agenda-buf)
+                  (setq parsed (orgx-web-agenda--parse-buffer
+                                agenda-buf today-iso (plist-get view :label)))
+                (setq parsed (list :sections [] :totalCount 0 :todoKeywords []))))))
+      (when-let* ((b (get-buffer buf-name)))
+        (kill-buffer b))
+      (when win-config
+        (ignore-errors (set-window-configuration win-config))))
+    (if cancelled
+        (list :__cancelled t :error "Agenda load cancelled in Emacs.")
+      (let* ((sections (if (member key '("s" "m"))
+                           (plist-get parsed :sections)
+                         (orgx-web-agenda--filter-sections-by-query
+                          (plist-get parsed :sections) norm-query)))
+             (total (apply #'+ (seq-map (lambda (s) (plist-get s :count))
+                                        (append sections nil)))))
+        (list :view view
+              :generatedAt (format-time-string "%Y-%m-%dT%H:%M:%S%z")
+              :span norm-span
+              :startDate norm-date
+              :query norm-query
+              :totalCount total
+              :sections sections
+              :todoKeywords (plist-get parsed :todoKeywords)
+              :denotePrefix (orgx-web-paths-app-prefix 'denote)
+              :capturePrefix (orgx-web-paths-app-prefix 'orgx-web)
+              :warnings (vconcat (nreverse warnings)))))))
+
 (cl-defun orgx-web-agenda-render-view (key &key span date query)
   "Execute agenda view KEY headlessly and return a JSON-encodable snapshot.
 Optional SPAN (`day', `week', `fortnight', `month'), DATE (`YYYY-MM-DD'),
@@ -575,90 +748,324 @@ sticky `*Org Agenda*' buffers."
       (signal 'orgx-web-agenda-not-found (list key)))
     (let* ((norm-span (orgx-web-agenda--validate-span span))
            (norm-date (orgx-web-agenda--validate-date date))
-           (norm-query (string-trim (or query "")))
-           (entry (seq-find (lambda (e) (equal (car e) key))
-                            (orgx-web-agenda--raw-entries)))
-           (settings (orgx-web-agenda--entry-settings entry))
-           (collected (orgx-web-agenda--collect-agenda-files settings))
-           (files (plist-get collected :files))
-           (warnings (plist-get collected :warnings))
-           (files-sig (orgx-web-agenda--files-signature files))
-           (cache-key (list key norm-span norm-date norm-query files-sig))
-           (cached (map-elt orgx-web-agenda--cache cache-key)))
-      (if cached
-          cached
-        (let* ((buf-name (format " *orgx-web-agenda-%d*"
-                                 (cl-incf orgx-web-agenda--buf-seq)))
-               (win-config (unless noninteractive
-                             (current-window-configuration)))
-               (today-iso (format-time-string "%Y-%m-%d"))
-               (span-sym (intern norm-span))
-               (parsed nil))
-          (unwind-protect
-              (let ((org-agenda-buffer-name buf-name)
-                    (org-agenda-buffer-tmp-name buf-name)
-                    (org-agenda-sticky nil)
-                    (org-agenda-window-setup 'nope)
-                    (org-agenda-inhibit-startup t)
-                    (org-agenda-skip-unavailable-files t)
-                    (org-agenda-span span-sym)
-                    (org-agenda-start-day norm-date)
-                    (org-agenda-files files)
-                    (inhibit-message t)
-                    (noninteractive t))
-                (save-current-buffer
-                  (cl-letf (((symbol-function 'display-buffer)
-                             (lambda (&rest _) nil))
-                            ((symbol-function 'pop-to-buffer)
-                             (lambda (buffer &rest _)
-                               (set-buffer (get-buffer-create buffer))))
-                            ((symbol-function 'switch-to-buffer-other-window)
-                             (lambda (buffer &rest _)
-                               (set-buffer (get-buffer-create buffer))))
-                            ((symbol-function 'delete-other-windows)
-                             (lambda (&rest _) nil)))
-                    (condition-case err
-                        (cond
-                         ((equal key "s")
-                          (org-search-view nil norm-query))
-                         ((equal key "m")
-                          (if (string-empty-p norm-query)
-                              (org-tags-view nil "+TODO={.}")
-                            (org-tags-view nil norm-query)))
-                         (t
-                          (org-agenda nil key)))
-                      (error
-                       (push (format "Agenda error: %s" (error-message-string err))
-                             warnings)))))
-                (let ((agenda-buf (get-buffer buf-name)))
-                  (if (buffer-live-p agenda-buf)
-                      (setq parsed (orgx-web-agenda--parse-buffer
-                                    agenda-buf today-iso (plist-get view :label)))
-                    (setq parsed (list :sections [] :totalCount 0 :todoKeywords [])))))
-            (when-let* ((b (get-buffer buf-name)))
-              (kill-buffer b))
-            (when win-config
-              (ignore-errors (set-window-configuration win-config))))
-          (let* ((sections (if (member key '("s" "m"))
-                               (plist-get parsed :sections)
-                             (orgx-web-agenda--filter-sections-by-query
-                              (plist-get parsed :sections) norm-query)))
-                 (total (apply #'+ (seq-map (lambda (s) (plist-get s :count))
-                                            (append sections nil))))
-                 (snapshot
-                  (list :view view
-                        :generatedAt (format-time-string "%Y-%m-%dT%H:%M:%S%z")
-                        :span norm-span
-                        :startDate norm-date
-                        :query norm-query
-                        :totalCount total
-                        :sections sections
-                        :todoKeywords (plist-get parsed :todoKeywords)
-                        :denotePrefix (orgx-web-paths-app-prefix 'denote)
-                        :capturePrefix (orgx-web-paths-app-prefix 'orgx-web)
-                        :warnings (vconcat (nreverse warnings)))))
-            (orgx-web-agenda--cache-put cache-key snapshot)
-            snapshot))))))
+           (norm-query (string-trim (or query ""))))
+      (if (and (equal key "s") (string-empty-p norm-query))
+          (orgx-web-agenda--empty-query-snapshot
+           view norm-span norm-date
+           "Enter a search query (press /) to search agenda entries.")
+        (let* ((entry (seq-find (lambda (e) (equal (car e) key))
+                                (orgx-web-agenda--raw-entries)))
+               (settings (orgx-web-agenda--entry-settings entry))
+               (collected (orgx-web-agenda--collect-agenda-files settings))
+               (files (plist-get collected :files))
+               (warnings (plist-get collected :warnings))
+               (files-sig (orgx-web-agenda--files-signature files))
+               (cache-key (list key norm-span norm-date norm-query files-sig))
+               (cached (map-elt orgx-web-agenda--cache cache-key)))
+          (if cached
+              cached
+            (let ((snapshot (orgx-web-agenda--execute-view
+                             key view files norm-span norm-date norm-query warnings)))
+              (if (plist-get snapshot :__cancelled)
+                  (signal 'quit nil)
+                (orgx-web-agenda--cache-put cache-key snapshot)
+                snapshot))))))))
+
+(defun orgx-web-agenda-async-strategy ()
+  "Return effective async strategy symbol: `sync', `timer', or `subprocess'."
+  (pcase orgx-web-agenda-async-mode
+    ('auto (if noninteractive 'sync 'subprocess))
+    ('subprocess 'subprocess)
+    ('timer 'timer)
+    (_ 'sync)))
+
+(cl-defun orgx-web-agenda-cached-view (key &key span date query)
+  "Return cached snapshot for KEY with SPAN, DATE, QUERY, or nil."
+  (when-let* ((view (orgx-web-agenda-find-view key)))
+    (let* ((norm-span (orgx-web-agenda--validate-span span))
+           (norm-date (orgx-web-agenda--validate-date date))
+           (norm-query (string-trim (or query ""))))
+      (if (and (equal key "s") (string-empty-p norm-query))
+          (orgx-web-agenda--empty-query-snapshot
+           view norm-span norm-date
+           "Enter a search query (press /) to search agenda entries.")
+        (let* ((entry (seq-find (lambda (e) (equal (car e) key))
+                                (orgx-web-agenda--raw-entries)))
+               (settings (orgx-web-agenda--entry-settings entry))
+               (collected (orgx-web-agenda--collect-agenda-files settings))
+               (files (plist-get collected :files))
+               (files-sig (orgx-web-agenda--files-signature files))
+               (cache-key (list key norm-span norm-date norm-query files-sig)))
+          (map-elt orgx-web-agenda--cache cache-key))))))
+
+(defun orgx-web-agenda--serializable-p (object)
+  "Return non-nil when OBJECT can round-trip through `read-from-string'."
+  (condition-case nil
+      (let ((print-level nil)
+            (print-length nil)
+            (print-circle t))
+        (consp (read-from-string (prin1-to-string object))))
+    (error nil)))
+
+(defun orgx-web-agenda--finish-job (job result)
+  "Complete JOB with RESULT plist, clean up resources, and notify waiters."
+  (unless (plist-get job :done)
+    (setf (plist-get job :done) t)
+    (when-let* ((timer (plist-get job :timer)))
+      (ignore-errors (cancel-timer timer)))
+    (let ((job-id (plist-get job :id))
+          (cache-key (plist-get job :cache-key)))
+      (map-delete orgx-web-agenda--jobs job-id)
+      (when (equal (map-elt orgx-web-agenda--jobs-by-key cache-key) job-id)
+        (map-delete orgx-web-agenda--jobs-by-key cache-key)))
+    (dolist (f (plist-get job :temp-files))
+      (when (and (stringp f) (file-exists-p f))
+        (ignore-errors (delete-file f))))
+    (when (eq (plist-get result :status) 'ok)
+      (orgx-web-agenda--cache-put (plist-get job :cache-key)
+                                  (plist-get result :snapshot)))
+    (dolist (cb (nreverse (plist-get job :callbacks)))
+      (condition-case err
+          (funcall cb result)
+        (error
+         (logx-error :cat 'orgx-web-agenda
+                     :msg "Agenda job callback failed"
+                     :job-id (plist-get job :id)
+                     :error (error-message-string err)))))))
+
+(defun orgx-web-agenda-cancel-job (job-id &optional reason)
+  "Cancel active background agenda job JOB-ID with optional REASON.
+Return non-nil when a running job was cancelled."
+  (when-let* ((job (map-elt orgx-web-agenda--jobs job-id)))
+    (setf (plist-get job :cancelled) t)
+    (when-let* ((proc (plist-get job :process)))
+      (when (process-live-p proc)
+        (ignore-errors (delete-process proc))))
+    (orgx-web-agenda--finish-job
+     job (list :status 'error
+               :cancelled t
+               :error (or reason "Agenda load cancelled.")))
+    t))
+
+(defun orgx-web-agenda--worker-script-contents (spec-file _out-file)
+  "Return Elisp worker source reading SPEC-FILE and writing JSON to OUT-FILE."
+  (let ((print-escape-newlines t))
+    (concat
+     ";;; orgx-web-agenda background worker -*- lexical-binding: t; -*-\n"
+     "(require 'json)\n"
+     (format "(let* ((spec (with-temp-buffer (insert-file-contents %S) (read (current-buffer))))\n" spec-file)
+     "       (lp (plist-get spec :load-path))\n"
+     "       (out-file (plist-get spec :out-file)))\n"
+     "  (dolist (dir lp) (when (stringp dir) (add-to-list 'load-path dir)))\n"
+     "  (require 'package)\n"
+     "  (package-initialize)\n"
+     "  (require 'org)\n"
+     "  (require 'org-agenda)\n"
+     "  (require 'orgx-web-agenda-model)\n"
+     "  (when (plist-get spec :load-orgx-denote)\n"
+     "    (require 'orgx-denote))\n"
+     "  (let ((org-todo-keywords (plist-get spec :todo-keywords))\n"
+     "        (denote-directory (or (plist-get spec :denote-directory) (and (boundp 'denote-directory) denote-directory)))\n"
+     "        (org-agenda-custom-commands (when (plist-get spec :entry) (list (plist-get spec :entry))))\n"
+     "        (org-agenda-files (plist-get spec :files)))\n"
+     "    (let ((snapshot (orgx-web-agenda--execute-view\n"
+     "                     (plist-get spec :key)\n"
+     "                     (plist-get spec :view)\n"
+     "                     (plist-get spec :files)\n"
+     "                     (plist-get spec :span)\n"
+     "                     (plist-get spec :date)\n"
+     "                     (plist-get spec :query)\n"
+     "                     (plist-get spec :warnings))))\n"
+     "      (with-temp-file out-file\n"
+     "        (insert (json-encode snapshot))))))\n")))
+
+(defun orgx-web-agenda--run-subprocess-job (job key view entry files norm-span norm-date norm-query warnings)
+  "Spawn a background Emacs worker process for JOB."
+  (let* ((spec-file (make-temp-file "oa-spec-" nil ".el"))
+         (script-file (make-temp-file "oa-worker-" nil ".el"))
+         (out-file (make-temp-file "oa-out-" nil ".json"))
+         (emacs-bin (expand-file-name invocation-name invocation-directory))
+         (timeout (max 1 (or orgx-web-agenda-timeout-seconds 60)))
+         (spec (list :key key
+                     :view view
+                     :entry (when (>= (length entry) 3) entry)
+                     :files files
+                     :span norm-span
+                     :date norm-date
+                     :query norm-query
+                     :warnings warnings
+                     :todo-keywords (and (boundp 'org-todo-keywords) org-todo-keywords)
+                     :load-orgx-denote (if (featurep 'orgx-denote) t nil)
+                     :denote-directory (and (boundp 'denote-directory)
+                                            (stringp denote-directory)
+                                            denote-directory)
+                     :load-path (seq-filter #'stringp load-path)
+                     :out-file out-file)))
+    (setf (plist-get job :temp-files) (list spec-file script-file out-file))
+    (set-file-modes spec-file #o600)
+    (set-file-modes script-file #o600)
+    (set-file-modes out-file #o600)
+    (with-temp-file spec-file
+      (let ((print-level nil) (print-length nil) (print-circle t))
+        (prin1 spec (current-buffer))))
+    (with-temp-file script-file
+      (insert (orgx-web-agenda--worker-script-contents spec-file out-file)))
+    (let* ((err-buf (generate-new-buffer " *oa-worker-err*"))
+           (proc
+            (make-process
+             :name (format "orgx-agenda-%s" (plist-get job :id))
+             :buffer err-buf
+             :noquery t
+             :connection-type 'pipe
+             :command (list emacs-bin "-Q" "--batch" "-l" script-file)
+             :sentinel
+             (lambda (p _event)
+               (when (memq (process-status p) '(exit signal))
+                 (unwind-protect
+                     (cond
+                      ((plist-get job :done) nil)
+                      ((plist-get job :cancelled)
+                       (orgx-web-agenda--finish-job
+                        job (list :status 'error :cancelled t
+                                  :error "Agenda load cancelled.")))
+                      ((/= (process-exit-status p) 0)
+                       (let ((msg (with-current-buffer err-buf
+                                    (string-trim (buffer-string)))))
+                         (orgx-web-agenda--finish-job
+                          job (list :status 'error
+                                    :error (if (string-empty-p msg)
+                                               "Background agenda worker failed."
+                                             (format "Agenda worker failed: %s"
+                                                     (car (split-string msg "\n" t))))))))
+                      ((and (file-exists-p out-file)
+                            (> (file-attribute-size (file-attributes out-file)) 0))
+                       (condition-case err
+                           (let ((snap (json-parse-string
+                                        (with-temp-buffer
+                                          (insert-file-contents out-file)
+                                          (buffer-string))
+                                        :object-type 'plist
+                                        :array-type 'array
+                                        :null-object nil
+                                        :false-object :false)))
+                             (if (plist-get snap :__cancelled)
+                                 (orgx-web-agenda--finish-job
+                                  job (list :status 'error :cancelled t
+                                            :error (or (plist-get snap :error)
+                                                       "Agenda load cancelled.")))
+                               (orgx-web-agenda--finish-job
+                                job (list :status 'ok :snapshot snap))))
+                         (error
+                          (orgx-web-agenda--finish-job
+                           job (list :status 'error
+                                     :error (format "Failed to decode agenda result: %s"
+                                                    (error-message-string err)))))))
+                      (t
+                       (orgx-web-agenda--finish-job
+                        job (list :status 'error
+                                  :error "Background agenda worker produced no output."))))
+                   (when (buffer-live-p err-buf)
+                     (kill-buffer err-buf))))))))
+      (setf (plist-get job :process) proc)
+      (setf (plist-get job :timer)
+            (run-with-timer
+             timeout nil
+             (lambda ()
+               (orgx-web-agenda-cancel-job
+                (plist-get job :id)
+                (format "Agenda load timed out after %ds and was cancelled." timeout))))))))
+
+(cl-defun orgx-web-agenda-render-view-async (key callback &key span date query job-id)
+  "Render agenda view KEY asynchronously and invoke CALLBACK with result plist.
+Result plist has `:status' (`ok' or `error'), `:snapshot' on success,
+or `:error' and optional `:cancelled' on failure.  Returns the active
+job ID string when queued, or nil when completed synchronously."
+  (let* ((view (orgx-web-agenda-find-view key)))
+    (unless view
+      (funcall callback (list :status 'error :not-found t
+                              :error (format "Unknown agenda view: %s" key)))
+      (cl-return-from orgx-web-agenda-render-view-async nil))
+    (condition-case err
+        (let* ((norm-span (orgx-web-agenda--validate-span span))
+               (norm-date (orgx-web-agenda--validate-date date))
+               (norm-query (string-trim (or query ""))))
+          (when (and (equal key "s") (string-empty-p norm-query))
+            (funcall callback
+                     (list :status 'ok
+                           :snapshot (orgx-web-agenda--empty-query-snapshot
+                                      view norm-span norm-date
+                                      "Enter a search query (press /) to search agenda entries.")))
+            (cl-return-from orgx-web-agenda-render-view-async nil))
+          (let* ((entry (seq-find (lambda (e) (equal (car e) key))
+                                  (orgx-web-agenda--raw-entries)))
+                 (settings (orgx-web-agenda--entry-settings entry))
+                 (collected (orgx-web-agenda--collect-agenda-files settings))
+                 (files (plist-get collected :files))
+                 (warnings (plist-get collected :warnings))
+                 (files-sig (orgx-web-agenda--files-signature files))
+                 (cache-key (list key norm-span norm-date norm-query files-sig))
+                 (cached (map-elt orgx-web-agenda--cache cache-key))
+                 (strategy (orgx-web-agenda-async-strategy)))
+            (when cached
+              (funcall callback (list :status 'ok :snapshot cached))
+              (cl-return-from orgx-web-agenda-render-view-async nil))
+            (when (eq strategy 'sync)
+              (let ((snap (orgx-web-agenda--execute-view
+                           key view files norm-span norm-date norm-query warnings)))
+                (if (plist-get snap :__cancelled)
+                    (funcall callback (list :status 'error :cancelled t
+                                            :error (plist-get snap :error)))
+                  (orgx-web-agenda--cache-put cache-key snap)
+                  (funcall callback (list :status 'ok :snapshot snap))))
+              (cl-return-from orgx-web-agenda-render-view-async nil))
+            (if-let* ((existing-id (map-elt orgx-web-agenda--jobs-by-key cache-key))
+                      (existing (map-elt orgx-web-agenda--jobs existing-id)))
+                (progn
+                  (push callback (plist-get existing :callbacks))
+                  existing-id)
+              (let* ((id (if (and (stringp job-id)
+                                  (not (string-empty-p job-id))
+                                  (string-match-p "\\`[A-Za-z0-9_-]+\\'" job-id))
+                             job-id
+                           (format "oa-job-%d" (cl-incf orgx-web-agenda--job-seq))))
+                     (job (list :id id
+                                :cache-key cache-key
+                                :callbacks (list callback)
+                                :done nil
+                                :cancelled nil
+                                :process nil
+                                :timer nil
+                                :temp-files nil))
+                     (can-subproc (and (eq strategy 'subprocess)
+                                       (orgx-web-agenda--serializable-p entry)
+                                       (orgx-web-agenda--serializable-p files)
+                                       (orgx-web-agenda--serializable-p
+                                        (and (boundp 'org-todo-keywords)
+                                             org-todo-keywords)))))
+                (setf (map-elt orgx-web-agenda--jobs id) job)
+                (setf (map-elt orgx-web-agenda--jobs-by-key cache-key) id)
+                (if can-subproc
+                    (orgx-web-agenda--run-subprocess-job
+                     job key view entry files norm-span norm-date norm-query warnings)
+                  (setf (plist-get job :timer)
+                        (run-with-timer
+                         0 nil
+                         (lambda ()
+                           (unless (plist-get job :done)
+                             (let ((snap (orgx-web-agenda--execute-view
+                                          key view files norm-span norm-date
+                                          norm-query warnings)))
+                               (if (plist-get snap :__cancelled)
+                                   (orgx-web-agenda--finish-job
+                                    job (list :status 'error :cancelled t
+                                              :error (plist-get snap :error)))
+                                 (orgx-web-agenda--finish-job
+                                  job (list :status 'ok :snapshot snap)))))))))
+                id))))
+      (user-error
+       (funcall callback (list :status 'error :bad-request t
+                               :error (error-message-string err)))
+       nil))))
 
 (defun orgx-web-agenda--find-heading-in-nodes (nodes id-spec)
   "Recursively locate a task node in NODES matching ID-SPEC plist."

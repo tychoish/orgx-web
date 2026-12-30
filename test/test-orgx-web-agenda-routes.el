@@ -53,14 +53,54 @@
 (ert-deftest test-orgx-web-agenda-routes-ssr-and-json ()
   (test-orgx-web-agenda-routes--with-env
    (lambda (routes file _outside)
-     ;; SSR index and view route.
+     ;; SSR index and view route set last-view cookie and omit redundant tab bar.
      (let ((idx (webx-dispatch routes
                                (webx-request-create :method 'GET :path "/"
                                                     :prefix "/agenda"
                                                     :query '(("span" . "day") ("date" . "2026-12-30"))))))
        (should (= (webx-response-status idx) 200))
        (should (string-search "Route test task" (webx-response-body idx)))
-       (should (string-search "oa-view-tabs" (webx-response-body idx))))
+       (should-not (string-search "oa-view-tabs" (webx-response-body idx)))
+       (should (string-search "oa-filter-popover" (webx-response-body idx)))
+       (should (string-search "orgx-agenda-last-view="
+                              (or (cdr (assoc "Set-Cookie" (webx-response-headers idx))) ""))))
+     ;; Last view cookie selects default view on /.
+     (let ((cookie-idx (webx-dispatch routes
+                                      (webx-request-create :method 'GET :path "/"
+                                                           :prefix "/agenda"
+                                                           :headers '(("Cookie" . "orgx-agenda-last-view=dt"))))))
+       (should (= (webx-response-status cookie-idx) 200))
+       (should (string-search "data-oa-view=\"dt\"" (webx-response-body cookie-idx))))
+     ;; Empty search view returns hint without interactive prompting.
+     (let* ((s-resp (webx-dispatch routes
+                                   (webx-request-create :method 'GET :path "/api/views/s")))
+            (s-data (test-orgx-web-agenda-routes--parse s-resp)))
+       (should (= (webx-response-status s-resp) 200))
+       (should (= (plist-get s-data :totalCount) 0))
+       (should (stringp (plist-get s-data :hint))))
+     ;; Cancel endpoint responds cleanly for unknown jobs.
+     (let* ((c-resp (webx-dispatch routes
+                                   (webx-request-create :method 'POST :path "/api/jobs/missing/cancel")))
+            (c-data (test-orgx-web-agenda-routes--parse c-resp)))
+       (should (= (webx-response-status c-resp) 200))
+       (should (eq (plist-get c-data :cancelled) :false)))
+     ;; Async responder dispatches via orgx-web-agenda-render-view-async and returns :async.
+     (let* ((delivered nil)
+            (orgx-web-agenda-async-mode 'timer)
+            (async-req (webx-request-create
+                        :method 'GET
+                        :path "/api/views/a"
+                        :query '(("span" . "day") ("date" . "2026-12-30")))))
+       (orgx-web-agenda-clear-cache)
+       (setf (webx-request-state async-req)
+             (list :webx-respond (lambda (_req r) (setq delivered r))))
+       (should (eq (webx-dispatch routes async-req) :async))
+       (let ((deadline (+ (float-time) 5.0)))
+         (while (and (null delivered) (< (float-time) deadline))
+           (accept-process-output nil 0.05)))
+       (should delivered)
+       (should (= (webx-response-status delivered) 200))
+       (should (>= (plist-get (test-orgx-web-agenda-routes--parse delivered) :totalCount) 1)))
      (let ((vw (webx-dispatch routes
                               (webx-request-create :method 'GET :path "/v/dt"
                                                    :prefix "/agenda"))))

@@ -6,9 +6,9 @@
 
 ;;; Commentary:
 ;; Pure `webx-view' HTML5 renderer and Modus-tokenized responsive CSS
-;; for the read-only Org-Agenda web application.  Works completely
-;; without CSS or JavaScript (including EWW) and enhances cleanly on
-;; mobile (320px-767px) and desktop (>=768px) viewports.
+;; for the read-only Org-Agenda web application.  Shares the single
+;; header, filter popover, wide collapsible sidebar, display menu, and
+;; two-pane command palette visual language with `denote-web'.
 
 ;;; Code:
 
@@ -29,10 +29,13 @@
      (background . "var(--bg-main)") (color . "var(--fg-main)")
      (font-family . "var(--font-ui)") (overflow-x . "hidden"))
     ("#oa-app"
+     ("--oa-sidebar-width" . "340px")
      (display . "flex") (flex-direction . "column")
      (min-height . "100dvh") (max-width . "100vw")
      (overflow-x . "hidden")
      (background . "var(--bg-main)") (color . "var(--fg-main)"))
+    (".oa-sidebar-controls"
+     (display . "flex") (align-items . "center") (gap . "6px"))
     (".oa-ws-badge"
      (flex . "0 0 auto") (display . "inline-flex") (align-items . "center")
      (gap . "5px") (padding . "3px 9px")
@@ -46,34 +49,35 @@
     (".oa-ws-badge[data-state=closed],.oa-ws-badge[data-state=error]"
      (color . "var(--danger)") (border-color . "var(--danger)")
      (background . "var(--bg-main)"))
-    (".oa-tabs-bar"
-     (display . "flex") (align-items . "stretch") (gap . "4px")
-     (background . "var(--bg-dim)") (border-bottom . "1px solid var(--border)")
-     (padding . "0 8px") (min-width . "0"))
-    (".oa-tabs-bar .webx-tab-bar"
-     (flex . "1 1 auto") (border-bottom . "0") (padding . "4px 0"))
-    (".oa-tabs-actions"
-     (display . "flex") (align-items . "center") (gap . "4px")
-     (flex . "0 0 auto") (padding . "4px 0"))
+    (".oa-filter-popover"
+     (position . "fixed") (top . "56px") (right . "16px")
+     (z-index . "50") (width . "min(360px, calc(100vw - 24px))")
+     (max-height . "calc(100dvh - 72px)") (overflow-y . "auto")
+     (padding . "16px 18px") (background . "var(--bg-main)")
+     (border . "1px solid var(--border)") (border-top . "0")
+     (border-radius . "0 0 10px 10px")
+     (box-shadow . "0 12px 32px rgba(0,0,0,0.16)"))
+    ("#oa-app[data-filter-open=false] .oa-filter-popover"
+     (display . "none"))
+    (".oa-filter-popover h2"
+     (margin . "0 0 12px") (font-size . "16px") (font-weight . "600"))
     (".oa-filter-form"
-     (display . "flex") (flex-wrap . "wrap") (align-items . "flex-end")
-     (gap . "8px") (padding . "10px 12px")
-     (background . "var(--bg-panel)")
-     (border-bottom . "1px solid var(--border)"))
+     (display . "flex") (flex-direction . "column") (gap . "12px"))
     (".oa-field"
-     (display . "flex") (flex-direction . "column") (gap . "3px")
+     (display . "flex") (flex-direction . "column") (gap . "4px")
      (min-width . "0"))
-    (".oa-field--grow" (flex . "1 1 160px"))
     (".oa-field label"
-     (font-size . "11px") (font-weight . "600") (color . "var(--fg-muted)")
-     (text-transform . "uppercase") (letter-spacing . "0.04em"))
+     (font-size . "12px") (font-weight . "600") (color . "var(--fg-muted)"))
     (".oa-field input,.oa-field select"
-     (min-height . "var(--tap-min, 44px)") (padding . "6px 10px")
-     (font-size . "16px") (max-width . "100%"))
+     (min-height . "38px") (padding . "6px 10px")
+     (font-size . "15px") (width . "100%") (max-width . "100%"))
+    (".oa-filter-hint"
+     (margin . "0") (font-size . "12px") (color . "var(--fg-muted)"))
+    (".oa-filter-actions"
+     (display . "flex") (align-items . "center") (gap . "8px"))
     (".oa-main"
-     (flex . "1 1 auto") (padding . "12px") (min-width . "0"))
-    (".oa-main .webx-workspace-controls"
-     (margin-bottom . "10px"))
+     (flex . "1 1 auto") (padding . "12px 16px") (min-width . "0"))
+    (".oa-main .webx-workspace-controls" (display . "none"))
     (".oa-view-group" (margin-bottom . "14px"))
     (".oa-view-group h3"
      (margin . "0 0 6px 0") (font-size . "12px") (font-weight . "700")
@@ -81,12 +85,11 @@
      (letter-spacing . "0.04em"))
     (".oa-view-list" (list-style . "none") (margin . "0") (padding . "0"))
     (".oa-view-row"
-     (display . "flex") (align-items . "center") (gap . "4px")
-     (margin-bottom . "2px"))
+     (display . "flex") (align-items . "center") (margin-bottom . "2px"))
     (".oa-view-link"
      (flex . "1 1 auto") (min-width . "0") (display . "flex")
-     (align-items . "center") (gap . "6px")
-     (min-height . "var(--tap-min, 44px)") (padding . "6px 10px")
+     (align-items . "center") (gap . "8px")
+     (min-height . "38px") (padding . "6px 10px")
      (border . "1px solid transparent") (border-radius . "6px")
      (color . "var(--fg-main)") (text-decoration . "none")
      (overflow-wrap . "anywhere"))
@@ -98,33 +101,44 @@
     (".oa-view-key"
      (font-family . "var(--font-mono)") (font-size . "12px")
      (font-weight . "700") (color . "var(--accent)") (flex . "0 0 auto"))
-    (".oa-pin-btn"
-     (flex . "0 0 auto") (min-width . "var(--tap-min, 44px)")
-     (min-height . "var(--tap-min, 44px)") (padding . "0")
-     (border . "1px solid transparent") (border-radius . "6px")
-     (background . "transparent") (color . "var(--fg-muted)")
-     (cursor . "pointer") (font-size . "16px"))
-    (".oa-pin-btn[aria-pressed=\"true\"]" (color . "var(--accent)"))
-    (".oa-pin-btn:hover"
-     (background . "var(--bg-panel)") (border-color . "var(--border)"))
     (".oa-date-bar"
      (display . "flex") (align-items . "center") (justify-content . "space-between")
      (flex-wrap . "wrap") (gap . "8px") (margin-bottom . "10px"))
     (".oa-date-steps"
      (display . "inline-flex") (align-items . "center") (gap . "6px"))
+    (".oa-date-steps[hidden]" (display . "none"))
+    (".oa-loading-bar"
+     (display . "flex") (align-items . "center") (justify-content . "space-between")
+     (gap . "10px") (padding . "8px 12px") (margin-bottom . "12px")
+     (border . "1px solid var(--accent)") (border-radius . "6px")
+     (background . "var(--bg-tint)") (color . "var(--fg-main)")
+     (font-size . "14px"))
+    (".oa-loading-bar[hidden]" (display . "none"))
     (".oa-warnings"
      (margin-bottom . "12px") (padding . "10px 12px")
      (border . "1px solid var(--warning)") (border-radius . "6px")
      (background . "var(--bg-dim)") (color . "var(--fg-main)")
      (font-size . "0.9rem"))
     (".oa-warnings ul" (margin . "4px 0 0 18px") (padding . "0"))
-    (".oa-quick-filters" (margin-bottom . "12px"))
+    (".oa-hint"
+     (margin . "0 0 12px") (padding . "10px 12px")
+     (border . "1px dashed var(--border)") (border-radius . "6px")
+     (color . "var(--fg-muted)") (font-size . "0.9rem"))
+    (".oa-quick-filters"
+     (display . "flex") (align-items . "center") (flex-wrap . "wrap")
+     (gap . "8px") (margin-bottom . "12px"))
+    (".oa-active-file-chip"
+     (display . "inline-flex") (align-items . "center") (gap . "6px")
+     (min-height . "34px") (padding . "4px 10px")
+     (border . "1px solid var(--accent)") (border-radius . "999px")
+     (background . "var(--bg-tint)") (color . "var(--accent)")
+     (font-family . "var(--font-mono)") (font-size . "12px")
+     (cursor . "pointer"))
     (".oa-section"
      (margin-bottom . "16px") (border . "1px solid var(--border)")
      (border-radius . "var(--radius, 8px)") (overflow . "hidden")
      (background . "var(--bg-main)"))
-    (".oa-section--today"
-     (border-color . "var(--accent)"))
+    (".oa-section--today" (border-color . "var(--accent)"))
     (".oa-section > .webx-section-header"
      (margin . "0") (padding . "8px 12px")
      (background . "var(--bg-panel)")
@@ -135,16 +149,19 @@
     (".oa-item"
      (border-bottom . "1px solid var(--border)")
      (padding . "10px 12px") (display . "flex")
-     (flex-direction . "column") (gap . "4px"))
+     (flex-direction . "column") (gap . "5px"))
     (".oa-item:last-child" (border-bottom . "0"))
     (".oa-item--selected"
      (background . "var(--bg-tint)")
      (box-shadow . "inset 3px 0 0 var(--accent)"))
     (".oa-item-top"
-     (display . "flex") (align-items . "baseline") (flex-wrap . "wrap")
+     (display . "flex") (align-items . "flex-start") (flex-wrap . "wrap")
      (gap . "6px") (min-width . "0"))
+    (".oa-item-right"
+     (margin-inline-start . "auto") (display . "inline-flex")
+     (align-items . "center") (flex-wrap . "wrap") (gap . "6px"))
     (".oa-item-title"
-     (flex . "1 1 auto") (min-width . "0") (font-size . "1rem")
+     (flex . "1 1 180px") (min-width . "0") (font-size . "1rem")
      (font-weight . "500") (line-height . "1.35")
      (overflow-wrap . "anywhere"))
     (".oa-item-select"
@@ -156,6 +173,30 @@
     (".oa-item-meta"
      (display . "flex") (align-items . "center") (flex-wrap . "wrap")
      (gap . "6px") (font-size . "0.82rem") (color . "var(--fg-muted)"))
+    (".oa-file-filter-btn"
+     (background . "transparent") (border . "1px solid transparent")
+     (border-radius . "4px") (padding . "1px 5px") (margin . "0")
+     (color . "var(--fg-muted)") (font-family . "var(--font-mono)")
+     (font-size . "12px") (cursor . "pointer") (text-decoration . "none"))
+    (".oa-file-filter-btn:hover,.oa-file-filter-btn:focus-visible"
+     (color . "var(--accent)") (border-color . "var(--accent)")
+     (background . "var(--bg-tint)"))
+    (".oa-capture-icon"
+     (display . "inline-flex") (align-items . "center") (justify-content . "center")
+     (min-width . "28px") (min-height . "28px") (padding . "2px 6px")
+     (border . "1px solid var(--border)") (border-radius . "6px")
+     (color . "var(--fg-muted)") (background . "var(--bg-main)")
+     (text-decoration . "none") (font-size . "14px") (line-height . "1"))
+    (".oa-capture-icon:hover,.oa-capture-icon:focus-visible"
+     (color . "var(--accent)") (border-color . "var(--accent)")
+     (background . "var(--bg-tint)") (text-decoration . "none"))
+    (".oa-inline-body"
+     (margin-top . "6px") (padding . "8px 10px")
+     (border . "1px solid var(--border)") (border-radius . "6px")
+     (background . "var(--bg-panel)"))
+    (".oa-inline-body summary"
+     (cursor . "pointer") (font-size . "12px") (font-weight . "600")
+     (color . "var(--fg-muted)"))
     (".oa-todo-badge"
      (display . "inline-flex") (align-items . "center")
      (padding . "1px 7px") (border-radius . "4px")
@@ -180,7 +221,8 @@
      (background . "var(--bg-tint)") (color . "var(--accent)")
      (border . "1px solid var(--border)") (white-space . "nowrap"))
     (".ox-tag-group"
-     (display . "inline-flex") (align-items . "center") (gap . "4px"))
+     (display . "inline-flex") (align-items . "center") (flex-wrap . "wrap")
+     (gap . "4px"))
     (".ox-link-denote" (color . "var(--accent)") (text-decoration . "underline"))
     (".ox-link-file"
      (font-family . "var(--font-mono)") (color . "var(--fg-muted)"))
@@ -214,24 +256,31 @@
     (".oa-mobile-toolbar .webx-btn" (flex . "1 1 0") (min-width . "0"))
     (".oa-cmd-item"
      (display . "flex") (align-items . "center") (gap . "8px")
-     (width . "100%") (min-height . "var(--tap-min, 44px)")
+     (width . "100%") (min-height . "40px")
      (padding . "6px 10px") (border . "1px solid transparent")
      (border-radius . "6px") (background . "transparent")
      (color . "var(--fg-main)") (text-align . "left") (cursor . "pointer"))
+    (".oa-cmd-kind"
+     (font-family . "var(--font-mono)") (font-size . "11px")
+     (color . "var(--fg-muted)") (text-transform . "uppercase")
+     (flex . "0 0 auto") (margin-inline-start . "auto"))
     (".oa-cmd-key"
      (font-family . "var(--font-mono)") (font-size . "12px")
-     (font-weight . "700") (color . "var(--accent)"))
+     (font-weight . "700") (color . "var(--accent)") (flex . "0 0 auto"))
+    (".oa-cmd-preview-title"
+     (margin . "0 0 8px") (font-size . "16px") (font-weight . "600"))
+    (".oa-cmd-preview-desc"
+     (margin . "0 0 10px") (color . "var(--fg-muted)") (font-size . "13px"))
     ("@media (max-width: 767px)"
-     (".oa-filter-form" (padding . "8px 10px"))
+     (".oa-filter-popover"
+      (left . "0") (right . "0") (width . "100%")
+      (border-left . "0") (border-right . "0") (border-radius . "0"))
      (".oa-main" (padding . "8px 8px 16px 8px"))
-     (".oa-tabs-actions .webx-btn-label"
-      (position . "absolute") (width . "1px") (height . "1px")
-      (padding . "0") (margin . "-1px") (overflow . "hidden")
-      (clip . "rect(0,0,0,0)") (white-space . "nowrap") (border . "0")))
+     (".oa-capture-icon" (min-width . "var(--tap-min)") (min-height . "var(--tap-min)")))
     ("@media (min-width: 768px)"
      (".oa-mobile-toolbar" (display . "none"))
-     (".oa-main .webx-workspace-navigation" (flex . "0 0 16rem"))
-     (".oa-main .webx-workspace-inspector" (flex . "0 0 20rem")))))
+     (".oa-main .webx-workspace-navigation" (flex . "0 0 var(--oa-sidebar-width, 340px)"))
+     (".oa-main .webx-workspace-inspector" (flex . "0 0 22rem")))))
 
 (defun orgx-web-agenda-ui--safe-href (target denote-prefix)
   "Resolve safe href for Org link TARGET with optional DENOTE-PREFIX."
@@ -258,31 +307,72 @@
                   "/n/" (url-hexify-string id)))))
      (t nil))))
 
+(defun orgx-web-agenda-ui--parse-link-at (s start)
+  "Parse an Org bracket link starting at START in S.
+Handles nested `[...]' (such as `[7a8i]') and zero-width spaces inside
+link descriptions.  Return (TARGET LABEL END) or nil."
+  (let ((len (length s)))
+    (when (and (< (+ start 3) len)
+               (eq (aref s start) ?\[)
+               (eq (aref s (+ start 1)) ?\[))
+      (when-let* ((target-end (string-search "]" s (+ start 2)))
+                  ((> target-end (+ start 2))))
+        (let ((target (substring s (+ start 2) target-end))
+              (after (1+ target-end)))
+          (cond
+           ((and (< after len) (eq (aref s after) ?\]))
+            (list target nil (1+ after)))
+           ((and (< after len) (eq (aref s after) ?\[))
+            (let ((pos (1+ after))
+                  (depth 0)
+                  (found nil))
+              (while (and (< pos len) (not found))
+                (let ((ch (aref s pos)))
+                  (cond
+                   ((eq ch ?\[) (setq depth (1+ depth)))
+                   ((eq ch ?\])
+                    (cond
+                     ((and (= depth 0)
+                           (< (1+ pos) len)
+                           (eq (aref s (1+ pos)) ?\]))
+                      (setq found pos))
+                     ((> depth 0) (setq depth (1- depth)))))))
+                (setq pos (1+ pos)))
+              (when found
+                (list target (substring s (1+ after) found) (+ found 2)))))))))))
+
 (defun orgx-web-agenda-ui--inline-nodes (text denote-prefix)
   "Convert inline Org links in TEXT into safe `webx-dom' nodes."
   (let ((s (or text ""))
         (pos 0)
+        (plain-start 0)
         (out nil))
-    (while (string-match "\\[\\[\\([^]]+\\)\\]\\(?:\\[\\([^]]*\\)\\]\\)?\\]" s pos)
-      (when (> (match-beginning 0) pos)
-        (push (substring s pos (match-beginning 0)) out))
-      (let* ((target (match-string 1 s))
-             (label (or (match-string 2 s) target))
-             (href (orgx-web-agenda-ui--safe-href target denote-prefix))
-             (is-denote (string-prefix-p "denote:" (downcase target))))
-        (if href
-            (push `(a ,(delq nil
-                             (list (cons 'class (if is-denote "ox-link ox-link-denote" "ox-link"))
-                                   (cons 'href href)
-                                   (when (or (string-prefix-p "http://" href)
-                                             (string-prefix-p "https://" href))
-                                     '(rel . "noopener noreferrer"))))
-                      ,label)
-                  out)
-          (push label out)))
-      (setq pos (match-end 0)))
-    (when (< pos (length s))
-      (push (substring s pos) out))
+    (let ((len (length s)))
+      (while (< pos len)
+        (let ((link (when (eq (aref s pos) ?\[)
+                      (orgx-web-agenda-ui--parse-link-at s pos))))
+          (if (not link)
+              (setq pos (1+ pos))
+            (when (> pos plain-start)
+              (push (substring s plain-start pos) out))
+            (pcase-let* ((`(,target ,label ,end) link)
+                         (display (or label target))
+                         (href (orgx-web-agenda-ui--safe-href target denote-prefix))
+                         (is-denote (string-prefix-p "denote:" (downcase target))))
+              (if href
+                  (push `(a ,(delq nil
+                                   (list (cons 'class (if is-denote "ox-link ox-link-denote" "ox-link"))
+                                         (cons 'href href)
+                                         (when (or (string-prefix-p "http://" href)
+                                                   (string-prefix-p "https://" href))
+                                           '(rel . "noopener noreferrer"))))
+                            ,display)
+                        out)
+                (push display out))
+              (setq pos end
+                    plain-start end)))))
+      (when (< plain-start len)
+        (push (substring s plain-start) out)))
     (or (nreverse out) (list ""))))
 
 (defun orgx-web-agenda-ui--shift-date (iso-date delta-days)
@@ -342,7 +432,6 @@
                             (lambda (v)
                               (let* ((k (plist-get v :key))
                                      (active (equal k active-key))
-                                     (pinned (eq (plist-get v :pinned) t))
                                      (href (orgx-web-agenda-ui--view-url base k span date query)))
                                 `(li ((class . "oa-view-row"))
                                      (a ,(delq nil
@@ -351,18 +440,11 @@
                                                      (cons 'data-oa-view-key k)
                                                      (when active '(aria-current . "page"))))
                                         (span ((class . "oa-view-key")) ,k)
-                                        (span ((class . "oa-view-label")) ,(plist-get v :label)))
-                                     (button ((type . "button")
-                                              (class . "oa-pin-btn")
-                                              (data-oa-pin . ,k)
-                                              (aria-pressed . ,(if pinned "true" "false"))
-                                              (aria-label . ,(format "Pin %s" (plist-get v :label)))
-                                              (title . "Pin or unpin view tab"))
-                                             ,(if pinned "★" "☆")))))
+                                        (span ((class . "oa-view-label")) ,(plist-get v :label))))))
                             (cdr grp)))))
              groups))))
 
-(defun orgx-web-agenda-ui--render-item (item denote-prefix capture-prefix)
+(defun orgx-web-agenda-ui--render-item (base active-key span start-date item denote-prefix capture-prefix)
   "Render one agenda ITEM `<li>' node."
   (let* ((id (plist-get item :id))
          (file (or (plist-get item :file) ""))
@@ -375,6 +457,8 @@
          (time-str (or (plist-get item :time) ""))
          (extra (or (plist-get item :extra) ""))
          (cat (or (plist-get item :category) ""))
+         (source-label (if (not (string-empty-p cat)) cat file-name))
+         (filter-key (if (not (string-empty-p file-name)) file-name cat))
          (tags (append (plist-get item :tags) nil))
          (capture-href (when (and (not (string-empty-p capture-prefix))
                                   (not (string-empty-p file)))
@@ -385,6 +469,7 @@
     `(li ((class . "oa-item")
           (data-oa-id . ,id)
           (data-oa-file . ,file)
+          (data-oa-file-name . ,file-name)
           (data-oa-pos . ,(format "%s" pos))
           (data-oa-todo . ,todo)
           (data-oa-prio . ,prio)
@@ -395,34 +480,50 @@
               ,@(when (not (string-empty-p prio))
                   `((span ((class . "oa-prio-badge")) ,(format "[#%s]" prio))))
               (span ((class . "oa-item-title"))
-                    ,@(orgx-web-agenda-ui--inline-nodes title denote-prefix)))
+                    ,@(orgx-web-agenda-ui--inline-nodes title denote-prefix))
+              ,@(when (or tags capture-href)
+                  `((div ((class . "oa-item-right"))
+                         ,@(when tags
+                             `((span ((class . "ox-tag-group"))
+                                     ,@(seq-map (lambda (tag)
+                                                  `(span ((class . "ox-tag"))
+                                                         ,(format ":%s:" tag)))
+                                                tags))))
+                         ,@(when capture-href
+                             `((a ((class . "oa-capture-icon")
+                                   (href . ,capture-href)
+                                   (aria-label . "Capture")
+                                   (title . "Open in Capture"))
+                                  "✎")))))))
          (div ((class . "oa-item-meta"))
               ,@(when (not (string-empty-p time-str))
                   `((span ((class . "oa-item-time")) ,time-str)))
               ,@(when (not (string-empty-p extra))
                   `((span ((class . "oa-item-extra")) ,extra)))
-              ,@(when (not (string-empty-p cat))
-                  `((span ((class . "oa-item-cat")) ,cat)))
-              ,@(when (and (string-empty-p cat) (not (string-empty-p file-name)))
-                  `((span ((class . "oa-item-file")) ,file-name)))
-              ,@(when tags
-                  `((span ((class . "ox-tag-group"))
-                          ,@(seq-map (lambda (tag)
-                                       `(span ((class . "ox-tag"))
-                                              ,(format ":%s:" tag)))
-                                     tags))))
-              ,@(when capture-href
-                  `((a ((class . "ox-link-file") (href . ,capture-href))
-                       "Capture")))))))
+              ,@(when (not (string-empty-p source-label))
+                  `((a ((class . "oa-file-filter-btn")
+                        (href . ,(orgx-web-agenda-ui--view-url
+                                  base active-key span start-date filter-key))
+                        (data-oa-filter-file . ,filter-key)
+                        (title . ,(format "Filter to %s" filter-key)))
+                       ,source-label)))))))
 
-(defun orgx-web-agenda-ui--render-sections (snapshot denote-prefix capture-prefix)
-  "Render agenda SNAPSHOT sections or an empty state."
-  (let ((sections (append (plist-get snapshot :sections) nil)))
-    (if (or (null sections)
-            (= (or (plist-get snapshot :totalCount) 0) 0))
-        (webx-empty-state
-         :title "No matching agenda items"
-         :message "Try another view, date, or search filter.")
+(defun orgx-web-agenda-ui--render-sections (base active-key span start-date snapshot denote-prefix capture-prefix)
+  "Render agenda SNAPSHOT sections, pending state, or empty state."
+  (let ((sections (append (plist-get snapshot :sections) nil))
+        (pending (eq (plist-get snapshot :pending) t))
+        (hint (plist-get snapshot :hint)))
+    (cond
+     (pending
+      (webx-empty-state
+       :title "Loading agenda in background…"
+       :message "Emacs remains responsive while this view builds."))
+     ((or (null sections)
+          (= (or (plist-get snapshot :totalCount) 0) 0))
+      (webx-empty-state
+       :title (if hint "Enter a query" "No matching agenda items")
+       :message (or hint "Try another view, date, or search filter.")))
+     (t
       `(div ((id . "oa-sections"))
             ,@(seq-map
                (lambda (sec)
@@ -440,9 +541,10 @@
                                  ,@(seq-map
                                     (lambda (item)
                                       (orgx-web-agenda-ui--render-item
+                                       base active-key span start-date
                                        item denote-prefix capture-prefix))
                                     items)))))
-               sections)))))
+               sections))))))
 
 (defun orgx-web-agenda-ui-page (prefix catalog snapshot)
   "Render complete SSR HTML5 page for Orgx Agenda Web mounted at PREFIX.
@@ -450,11 +552,12 @@ CATALOG is the plist from `orgx-web-agenda-views-payload' and SNAPSHOT
 is the plist from `orgx-web-agenda-render-view'."
   (let* ((base (string-remove-suffix "/" (or prefix "/agenda")))
          (views (append (plist-get catalog :views) nil))
-         (default-tabs (append (plist-get catalog :defaultTabs) nil))
          (active-view (plist-get snapshot :view))
          (active-key (or (plist-get active-view :key)
                          (plist-get catalog :defaultView)
                          "a"))
+         (is-date-based (eq (plist-get active-view :isDateBased) t))
+         (pending (eq (plist-get snapshot :pending) t))
          (span (or (plist-get snapshot :span) "week"))
          (start-date (or (plist-get snapshot :startDate)
                          (format-time-string "%Y-%m-%d")))
@@ -464,28 +567,6 @@ is the plist from `orgx-web-agenda-render-view'."
                             (orgx-web-paths-app-prefix 'denote)))
          (capture-prefix (or (plist-get snapshot :capturePrefix)
                              (orgx-web-paths-app-prefix 'orgx-web)))
-         (tab-keys (delete-dups (append default-tabs (list active-key))))
-         (tab-items
-          (delq nil
-                (seq-map
-                 (lambda (k)
-                   (when-let* ((v (seq-find (lambda (item)
-                                              (equal (plist-get item :key) k))
-                                            views)))
-                     (list :id k
-                           :label (plist-get v :label)
-                           :href (orgx-web-agenda-ui--view-url base k span start-date query)
-                           :active (equal k active-key))))
-                 tab-keys)))
-         (picker-items
-          (seq-map (lambda (v)
-                     (let ((k (plist-get v :key)))
-                       (list :label (format "%s: %s" k (plist-get v :label))
-                             :value k
-                             :href (orgx-web-agenda-ui--view-url base k span start-date query)
-                             :current (equal k active-key)
-                             :description (plist-get v :group))))
-                   views))
          (sibling-links
           (delq nil
                 (list (when (not (string-empty-p capture-prefix))
@@ -501,7 +582,17 @@ is the plist from `orgx-web-agenda-render-view'."
          (step (orgx-web-agenda-ui--span-days span))
          (prev-date (orgx-web-agenda-ui--shift-date start-date (- step)))
          (next-date (orgx-web-agenda-ui--shift-date start-date step))
-         (today-date (format-time-string "%Y-%m-%d")))
+         (today-date (format-time-string "%Y-%m-%d"))
+         (display-extra
+          `((div ((class . "webx-display-group") (role . "group")
+                  (aria-label . "Layout"))
+                 (span ((class . "webx-display-heading")) "Layout")
+                 (label ((class . "webx-display-toggle"))
+                        (input ((id . "oa-opt-details-pane") (type . "checkbox")))
+                        "Entry details sidebar")
+                 (label ((class . "webx-display-toggle"))
+                        (input ((id . "oa-opt-inline-body") (type . "checkbox")))
+                        "Inline entry bodies")))))
     (webx-dom-render
      (webx-dom-page
       :title (format "Agenda · %s" (or (plist-get active-view :label) active-key))
@@ -514,148 +605,200 @@ is the plist from `orgx-web-agenda-render-view'."
                     (data-oa-span . ,span)
                     (data-oa-date . ,start-date)
                     (data-oa-query . ,query)
-                    (data-oa-default-tabs . ,(json-serialize (vconcat default-tabs)))
+                    (data-oa-pending . ,(if pending "true" "false"))
                     (data-oa-denote-prefix . ,denote-prefix)
                     (data-oa-capture-prefix . ,capture-prefix))
       :body
-      `(div ((id . "oa-app") (data-font . "serif") (data-controls-display . "both"))
+      `(div ((id . "oa-app")
+             (data-font . "serif")
+             (data-controls-display . "both")
+             (data-filter-open . "false"))
             ,(webx-brand-header
               :logo "a."
               :wordmark "agenda"
               :href (concat base "/")
               :controls
               (append
+               `((div ((class . "oa-sidebar-controls"))
+                      (button ((id . "oa-toggle-nav-btn") (type . "button")
+                               (class . "webx-btn webx-btn--secondary")
+                               (aria-expanded . "true")
+                               (aria-controls . "oa-workspace-navigation")
+                               (aria-label . "Toggle agenda views sidebar")
+                               (title . "Toggle agenda views sidebar"))
+                              ,@(webx-control-content "☰" "Views"))
+                      (button ((id . "oa-toggle-inspector-btn") (type . "button")
+                               (class . "webx-btn webx-btn--secondary")
+                               (aria-expanded . "false")
+                               (aria-controls . "oa-workspace-inspector")
+                               (aria-label . "Toggle entry details sidebar")
+                               (title . "Toggle entry details sidebar"))
+                              ,@(webx-control-content "◨" "Details"))
+                      (button ((id . "oa-toggle-filter-btn") (type . "button")
+                               (class . "webx-btn webx-btn--secondary")
+                               (aria-expanded . "false")
+                               (aria-controls . "oa-filter-popover")
+                               (aria-label . "Filter agenda")
+                               (title . "Filter agenda (/)"))
+                              ,@(webx-control-content "◧" "Filter")
+                              (kbd ((class . "webx-keyboard-hint")) "/"))))
                sibling-links
                `((button ((id . "oa-commander-trigger") (type . "button")
                           (class . "webx-btn webx-btn--secondary")
-                          (aria-label . "Jump to agenda view")
-                          (title . "Jump to agenda view (v / ⌘K)"))
-                         ,@(webx-control-content "⌕" "Views")
-                         (kbd ((class . "webx-keyboard-hint")) "v"))
+                          (aria-label . "Open command palette")
+                          (title . "Command palette (v / ⌘K)"))
+                         ,@(webx-control-content "⌕" "Find")
+                         (kbd ((class . "webx-keyboard-hint")) "⌘K"))
                  (button ((id . "oa-refresh-btn") (type . "button")
                           (class . "webx-btn webx-btn--secondary")
                           (aria-label . "Refresh agenda")
                           (title . "Refresh agenda (r)"))
                          ,@(webx-control-content "↻" "Refresh"))
-                 ,(webx-display-menu :id "oa-display" :label "Display" :icon "◐")
+                 ,(webx-display-menu
+                   :id "oa-display" :label "Display" :icon "◐"
+                   :extra display-extra)
                  (span ((id . "oa-ws-badge") (class . "webx-badge oa-ws-badge")
                         (data-state . "connecting")
                         (title . "Live sync status: connecting"))
                        "Read-only"))))
-            (div ((class . "oa-tabs-bar"))
-                 ,(webx-tab-bar
-                   :id "oa-view-tabs"
-                   :label "Pinned agenda views"
-                   :items tab-items)
-                 (div ((class . "oa-tabs-actions"))
-                      ,(webx-popup-menu
-                        :id "oa-view-picker"
-                        :label "All views"
-                        :menu-label "All agenda views"
-                        :align 'right
-                        :items picker-items)))
-            (form ((id . "oa-filter-form") (class . "oa-filter-form")
-                   (method . "get") (action . ,(concat base "/")))
-                  (div ((class . "oa-field"))
-                       (label ((for . "oa-view-select")) "View")
-                       (select ((id . "oa-view-select") (name . "view"))
-                               ,@(seq-map
-                                  (lambda (v)
-                                    (let ((k (plist-get v :key)))
-                                      `(option ,(delq nil
-                                                      (list (cons 'value k)
-                                                            (when (equal k active-key)
-                                                              '(selected . "selected"))))
-                                               ,(format "%s: %s" k (plist-get v :label)))))
-                                  views)))
-                  (div ((class . "oa-field"))
-                       (label ((for . "oa-span-select")) "Span")
-                       (select ((id . "oa-span-select") (name . "span"))
-                               ,@(seq-map
-                                  (lambda (s)
-                                    `(option ,(delq nil
-                                                    (list (cons 'value s)
-                                                          (when (equal s span)
-                                                            '(selected . "selected"))))
-                                             ,(capitalize s)))
-                                  '("day" "week" "fortnight" "month"))))
-                  (div ((class . "oa-field"))
-                       (label ((for . "oa-date-input")) "Date")
-                       (input ((id . "oa-date-input") (name . "date")
-                               (type . "date") (value . ,start-date))))
-                  (div ((class . "oa-field oa-field--grow"))
-                       (label ((for . "oa-query-input")) "Filter")
-                       (input ((id . "oa-query-input") (name . "q")
-                               (type . "search") (value . ,query)
-                               (placeholder . "Title, TODO, tag, file..."))))
-                  (button ((type . "submit") (class . "webx-btn")) "Apply"))
+            (aside ((id . "oa-filter-popover") (class . "oa-filter-popover")
+                    (aria-label . "Filter agenda"))
+                   (h2 nil "Filter")
+                   (form ((id . "oa-filter-form") (class . "oa-filter-form")
+                          (method . "get") (action . ,(concat base "/")))
+                         (div ((class . "oa-field"))
+                              (label ((for . "oa-view-select")) "View")
+                              (select ((id . "oa-view-select") (name . "view"))
+                                      ,@(seq-map
+                                         (lambda (v)
+                                           (let ((k (plist-get v :key)))
+                                             `(option ,(delq nil
+                                                             (list (cons 'value k)
+                                                                   (when (equal k active-key)
+                                                                     '(selected . "selected"))))
+                                                      ,(format "%s: %s" k (plist-get v :label)))))
+                                         views)))
+                         (div ((class . "oa-field"))
+                              (label ((for . "oa-query-input")) "Filter")
+                              (input ((id . "oa-query-input") (name . "q")
+                                      (type . "search") (value . ,query)
+                                      (placeholder . "Title, TODO, tag, file..."))))
+                         (p ((class . "oa-filter-hint"))
+                            "Click any file name in an item to narrow to that file.")
+                         (div ((class . "oa-field"))
+                              (label ((for . "oa-prio-select")) "Priority")
+                              (select ((id . "oa-prio-select") (name . "priority"))
+                                      (option ((value . "")) "All priorities")
+                                      (option ((value . "A")) "Priority A")
+                                      (option ((value . "B")) "Priority B")
+                                      (option ((value . "C")) "Priority C")))
+                         (div ((id . "oa-date-fields") (class . "oa-field")
+                               ,@(unless is-date-based '((hidden . "hidden"))))
+                              (label ((for . "oa-span-select")) "Span")
+                              (select ((id . "oa-span-select") (name . "span"))
+                                      ,@(seq-map
+                                         (lambda (s)
+                                           `(option ,(delq nil
+                                                           (list (cons 'value s)
+                                                                 (when (equal s span)
+                                                                   '(selected . "selected"))))
+                                                    ,(capitalize s)))
+                                         '("day" "week" "fortnight" "month")))
+                              (label ((for . "oa-date-input")) "Date")
+                              (input ((id . "oa-date-input") (name . "date")
+                                      (type . "date") (value . ,start-date))))
+                         (div ((class . "oa-filter-actions"))
+                              (button ((type . "submit") (class . "webx-btn")) "Apply")
+                              (button ((id . "oa-clear-filters") (type . "button")
+                                       (class . "webx-btn webx-btn--secondary"))
+                                      "Clear"))))
             (main ((class . "oa-main"))
-                  ,(webx-workspace
-                    :id "oa-workspace"
-                    :navigation-label "Agenda views"
-                    :inspector-label "Entry details"
-                    :navigation (orgx-web-agenda-ui--render-sidebar
-                                 base views active-key span start-date query)
-                    :content
-                    `(div ((id . "oa-content"))
-                          ,@(when warnings
-                              `((div ((class . "oa-warnings") (role . "alert"))
-                                     (strong nil "Warnings")
-                                     (ul nil
-                                         ,@(seq-map (lambda (w) `(li nil ,w)) warnings)))))
-                          (div ((class . "oa-date-bar"))
-                               ,(webx-section-header
-                                 :id "oa-active-heading"
-                                 :title (or (plist-get active-view :label) active-key)
-                                 :count (or (plist-get snapshot :totalCount) 0)
-                                 :level 1
-                                 :subtitle (or (plist-get active-view :annotation) nil))
-                               (div ((class . "oa-date-steps"))
-                                    (a ((id . "oa-prev-date") (class . "webx-btn webx-btn--secondary")
-                                        (href . ,(orgx-web-agenda-ui--view-url base active-key span prev-date query)))
-                                       "‹ Prev")
-                                    (a ((id . "oa-today-date") (class . "webx-btn webx-btn--secondary")
-                                        (href . ,(orgx-web-agenda-ui--view-url base active-key span today-date query)))
-                                       "Today")
-                                    (a ((id . "oa-next-date") (class . "webx-btn webx-btn--secondary")
-                                        (href . ,(orgx-web-agenda-ui--view-url base active-key span next-date query)))
-                                       "Next ›")))
-                          (div ((class . "oa-quick-filters"))
-                               ,(webx-chip-group
-                                 :id "oa-quick-filters"
-                                 :label "Quick filters"
-                                 :active "all"
-                                 :items '((:value "all" :label "All")
-                                          (:value "todo" :label "TODO only")
-                                          (:value "scheduled" :label "Scheduled")
-                                          (:value "deadline" :label "Deadlines")
-                                          (:value "priority" :label "Priority A"))))
-                          (div ((id . "oa-stream"))
-                               ,(orgx-web-agenda-ui--render-sections
-                                 snapshot denote-prefix capture-prefix)))
-                    :inspector
-                    `(aside ((id . "oa-inspector") (class . "oa-inspector")
-                             (aria-live . "polite"))
-                            (h3 nil "Entry Details")
-                            (p ((class . "webx-empty-state-message"))
-                               "Select an item to inspect its body and drawers."))))
+                  (div ((id . "oa-workspace") (class . "webx-workspace")
+                        (data-inspector-collapsed . "true"))
+                       (div ((class . "webx-workspace-body"))
+                            (aside ((id . "oa-workspace-navigation")
+                                    (class . "webx-workspace-navigation")
+                                    (aria-label . "Agenda views"))
+                                   ,(orgx-web-agenda-ui--render-sidebar
+                                     base views active-key span start-date query))
+                            (section ((id . "oa-workspace-content")
+                                      (class . "webx-workspace-content")
+                                      (aria-label . "Content"))
+                                     (div ((id . "oa-content"))
+                                          ,@(when pending
+                                              `((div ((id . "oa-loading-bar") (class . "oa-loading-bar")
+                                                      (role . "status"))
+                                                     (span ((id . "oa-loading-text"))
+                                                           "Loading agenda in background…")
+                                                     (button ((id . "oa-cancel-load") (type . "button")
+                                                              (class . "webx-btn webx-btn--secondary"))
+                                                             "Cancel"))))
+                                          ,@(when warnings
+                                              `((div ((class . "oa-warnings") (role . "alert"))
+                                                     (strong nil "Warnings")
+                                                     (ul nil
+                                                         ,@(seq-map (lambda (w) `(li nil ,w)) warnings)))))
+                                          (div ((class . "oa-date-bar"))
+                                               ,(webx-section-header
+                                                 :id "oa-active-heading"
+                                                 :title (or (plist-get active-view :label) active-key)
+                                                 :count (or (plist-get snapshot :totalCount) 0)
+                                                 :level 1
+                                                 :subtitle (or (plist-get active-view :annotation) nil))
+                                               (div ((id . "oa-date-steps") (class . "oa-date-steps")
+                                                     ,@(unless is-date-based '((hidden . "hidden"))))
+                                                    (a ((id . "oa-prev-date") (class . "webx-btn webx-btn--secondary")
+                                                        (href . ,(orgx-web-agenda-ui--view-url base active-key span prev-date query)))
+                                                       "‹ Prev")
+                                                    (a ((id . "oa-today-date") (class . "webx-btn webx-btn--secondary")
+                                                        (href . ,(orgx-web-agenda-ui--view-url base active-key span today-date query)))
+                                                       "Today")
+                                                    (a ((id . "oa-next-date") (class . "webx-btn webx-btn--secondary")
+                                                        (href . ,(orgx-web-agenda-ui--view-url base active-key span next-date query)))
+                                                       "Next ›")))
+                                          (div ((class . "oa-quick-filters"))
+                                               ,(webx-chip-group
+                                                 :id "oa-quick-filters"
+                                                 :label "Quick filters"
+                                                 :active "all"
+                                                 :items '((:value "all" :label "All")
+                                                          (:value "todo" :label "TODO only")
+                                                          (:value "scheduled" :label "Scheduled")
+                                                          (:value "deadline" :label "Deadlines")))
+                                               (span ((id . "oa-file-filter-chip-slot")) ""))
+                                          (div ((id . "oa-stream"))
+                                               ,(orgx-web-agenda-ui--render-sections
+                                                 base active-key span start-date
+                                                 snapshot denote-prefix capture-prefix))))
+                            (aside ((id . "oa-workspace-inspector")
+                                    (class . "webx-workspace-inspector")
+                                    (aria-label . "Entry details"))
+                                   (aside ((id . "oa-inspector") (class . "oa-inspector")
+                                           (aria-live . "polite"))
+                                          (h3 nil "Entry Details")
+                                          (p ((class . "webx-empty-state-message"))
+                                             "Select an item to inspect its body and drawers."))))))
             (nav ((class . "oa-mobile-toolbar") (aria-label . "Quick agenda actions"))
-                 (a ((class . "webx-btn webx-btn--secondary")
-                     (href . ,(orgx-web-agenda-ui--view-url base active-key span prev-date query)))
+                 (a ((id . "oa-mobile-prev") (class . "webx-btn webx-btn--secondary")
+                     (href . ,(orgx-web-agenda-ui--view-url base active-key span prev-date query))
+                     ,@(unless is-date-based '((hidden . "hidden"))))
                     "‹")
-                 (a ((class . "webx-btn webx-btn--secondary")
-                     (href . ,(orgx-web-agenda-ui--view-url base active-key span today-date query)))
+                 (a ((id . "oa-mobile-today") (class . "webx-btn webx-btn--secondary")
+                     (href . ,(orgx-web-agenda-ui--view-url base active-key span today-date query))
+                     ,@(unless is-date-based '((hidden . "hidden"))))
                     "Today")
-                 (a ((class . "webx-btn webx-btn--secondary")
-                     (href . ,(orgx-web-agenda-ui--view-url base active-key span next-date query)))
+                 (a ((id . "oa-mobile-next") (class . "webx-btn webx-btn--secondary")
+                     (href . ,(orgx-web-agenda-ui--view-url base active-key span next-date query))
+                     ,@(unless is-date-based '((hidden . "hidden"))))
                     "›")
                  (button ((id . "oa-mobile-views-btn") (type . "button")
                           (class . "webx-btn webx-btn--secondary"))
-                         "Views"))
+                         "Find"))
             ,(webx-command-menu
               :id "oa-commander"
-              :title "Jump to agenda view..."
-              :search-label "Agenda views"))))))
+              :title "Switch view, filter, or setting…"
+              :search-label "Commands, views, filters, and settings"
+              :preview t))))))
 
 (provide 'orgx-web-agenda-ui)
 
