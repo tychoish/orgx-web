@@ -8,7 +8,24 @@ import {
   spanStepDays,
   viewUrl,
 } from "../../assets/dist/agenda-app.mjs";
-import { createViewTabStore } from "../../../webx.el/assets/dist/tabs.mjs";
+
+function makeFakeTabStore(defaults = []) {
+  const pinned = [...defaults];
+  const open = [];
+  return {
+    list() {
+      const seen = new Set(pinned);
+      const tabs = [...pinned];
+      for (const k of open) {
+        if (!seen.has(k)) tabs.push(k);
+      }
+      return { pinned: [...pinned], open: [...open], tabs };
+    },
+    ensureOpen(k) {
+      if (!pinned.includes(k) && !open.includes(k)) open.push(k);
+    },
+  };
+}
 
 class FakeNode {
   constructor(tag) {
@@ -96,7 +113,7 @@ describe("orgx.agendaApp", () => {
   test("renderTabStrip reflects pinned/open tab store and invokes onSelect", () => {
     const doc = makeDoc();
     const tabBar = doc.createElement("nav");
-    const store = createViewTabStore({ defaults: ["a", "dc"], window: {} });
+    const store = makeFakeTabStore(["a", "dc"]);
     const state = {
       view: "t",
       span: "week",
