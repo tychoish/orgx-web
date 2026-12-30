@@ -63,21 +63,19 @@
            (list :type "agenda:updated" :file expanded)
          (list :type "agenda:updated"))))))
 
-(defconst orgx-web-tasks--default-todo-regexp
-  "\\(?:TODO\\|NEXT\\|INPROGRESS\\|BLOCKED\\|WAITING\\|DONE\\|CANCELLED\\|CANCELED\\)"
-  "Fallback TODO keyword alternation for normalizing heading titles.")
-
-(defun orgx-web-tasks--normalize-title (text &optional todo-regexp)
+(defun orgx-web-tasks--normalize-title (text)
   "Normalize heading or capture TEXT for session-capture matching.
-Optional TODO-REGEXP overrides the default TODO keyword alternation."
+When TEXT starts as an Org heading, delegates parsing to `org-get-heading'
+so buffer and configured `org-todo-keywords' are respected."
   (let* ((trimmed (string-trim (or text "")))
-         (first-line (or (car (split-string trimmed "\n" t)) ""))
-         (kw-re (if (and (stringp todo-regexp) (not (string-empty-p todo-regexp)))
-                    todo-regexp
-                  orgx-web-tasks--default-todo-regexp))
-         (prefix-re (format "\\`\\*+[ \t]+\\(?:\\(%s\\)[ \t]+\\)?\\(?:\\[#[A-Z0-9]\\][ \t]+\\)?"
-                            kw-re)))
-    (string-trim (replace-regexp-in-string prefix-re "" first-line))))
+         (first-line (or (car (split-string trimmed "\n" t)) "")))
+    (if (string-prefix-p "*" first-line)
+        (with-temp-buffer
+          (insert first-line)
+          (delay-mode-hooks (org-mode))
+          (goto-char (point-min))
+          (string-trim (or (ignore-errors (org-get-heading t t t t)) first-line)))
+      (string-trim first-line))))
 
 (defun orgx-web-tasks-record-capture (file text)
   "Record TEXT captured into FILE for session-capture highlighting."

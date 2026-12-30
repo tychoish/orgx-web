@@ -148,5 +148,12 @@
          (unless orig-hooks
            (orgx-web-tasks-remove-hooks)))))))
 
+(ert-deftest test-orgx-web-tasks-normalize-title-uses-org-keywords ()
+  (let ((org-todo-keywords '((sequence "OPEN" "REVIEW" "|" "SHIPPED"))))
+    (should (equal "Fix parser"
+                   (orgx-web-tasks--normalize-title "** REVIEW [#A] Fix parser :web:")))
+    (should (equal "Plain capture"
+                   (orgx-web-tasks--normalize-title "Plain capture\nsecond line")))))
+
 (provide 'test-orgx-web-tasks)
 ;;; test-orgx-web-tasks.el ends here

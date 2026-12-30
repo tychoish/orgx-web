@@ -92,5 +92,19 @@
     (should (string-search "webx-empty-state" html))
     (should (string-search "No matching agenda items" html))))
 
+(ert-deftest test-orgx-web-agenda-ui-inline-nodes-org-parser ()
+  (let ((plain (orgx-web-agenda-ui--inline-nodes
+                "Visit https://example.com and [[java\tscript:alert(1)][nope]]"
+                "/denote")))
+    (should (seq-some (lambda (node)
+                        (and (consp node) (eq (car node) 'a)
+                             (equal "https://example.com" (alist-get 'href (cadr node)))))
+                      plain))
+    (should-not (seq-some (lambda (node)
+                            (and (consp node) (eq (car node) 'a)
+                                 (string-search "javascript" (or (alist-get 'href (cadr node)) ""))))
+                          plain))
+    (should (member "nope" plain))))
+
 (provide 'test-orgx-web-agenda-ui)
 ;;; test-orgx-web-agenda-ui.el ends here

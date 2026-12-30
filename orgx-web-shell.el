@@ -244,7 +244,7 @@ Never displays the buffer or changes Emacs window layout."
   (when-let* ((entry (orgx-capture-shell--find-template template))
               (raw (nth 4 entry))
               ((stringp raw)))
-    (string-match-p "%\\^" raw)))
+    (and (string-search "%^" raw) t)))
 
 (defun orgx-web-shell--handle-slash (shell session buf trimmed)
   "Execute slash command TRIMMED on BUF within SHELL/SESSION headlessly."
