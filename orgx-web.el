@@ -16,6 +16,7 @@
 ;;; Code:
 
 (require 'webx-apps)
+(require 'orgx-web-agenda)
 (require 'orgx-web-routes)
 (require 'orgx-web-shell)
 (require 'orgx-web-tasks)
