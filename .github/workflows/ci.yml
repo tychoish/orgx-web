@@ -48,31 +48,54 @@ jobs:
           repository: tychoish/webx.el
           path: .ci-webx
 
-      - name: Build Eliscript bundles via webx-build (pure Emacs)
+      - name: Build Eliscript bundles and tests via webx-build (pure Emacs)
         run: |
           emacs -Q --batch -L .ci-webx \
-            --eval "(progn (require 'webx-build) (webx-build-frontend default-directory))"
+            --eval "(progn (require 'webx-build) (webx-build-frontend default-directory) (webx-build-frontend-tests default-directory))"
 
       - uses: actions/upload-artifact@v4
         with:
           name: frontend-dist
           path: assets/dist
 
+      - uses: actions/upload-artifact@v4
+        with:
+          name: frontend-test-dist
+          path: assets/test-dist
+
   frontend-test:
     runs-on: ubuntu-latest
     needs: frontend-build
-    timeout-minutes: 5
+    container: silex/emacs:30.2-ci
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v5
+
+      - name: Install Chromium
+        run: |
+          apt-get update
+          apt-get install -y chromium
+
+      - uses: actions/checkout@v5
+        with:
+          repository: tychoish/webx.el
+          path: .ci-webx
 
       - uses: actions/download-artifact@v4
         with:
           name: frontend-dist
           path: assets/dist
 
-      - uses: actions/setup-node@v4
+      - uses: actions/download-artifact@v4
         with:
-          node-version: "24"
+          name: frontend-test-dist
+          path: assets/test-dist
 
-      - name: Run frontend unit tests
-        run: node --test test/frontend/*.test.mjs
+      - name: Run frontend unit tests in headless Chromium
+        uses: tychoish/elisp-ci/eval@main
+        with:
+          elpaish: true
+          dependencies: "web-server logx uuidgen"
+          cache-dir: .ci-elpa
+          load-paths: .ci-webx
+          eval: "(progn (require 'webx-test-browser) (princ (webx-test-frontend-browser default-directory :skip-build t)) (terpri))"
