@@ -38,8 +38,8 @@ Features:
 Build and test the Eliscript frontend via ~webx-build~:
 
 #+begin_src sh
-emacs -Q --batch -L ~/src/webx.el \
-  --eval "(progn (require 'webx-build) (webx-test-frontend default-directory))"
+emacs -Q --batch \
+  --eval "(progn (package-initialize) (require 'webx-build) (webx-test-frontend default-directory))"
 #+end_src
 
 ~assets/dist/~ is generated at build time and ignored in git.

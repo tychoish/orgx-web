@@ -8,10 +8,9 @@
 (when-let* ((directory (getenv "WEBX_TEST_PACKAGE_DIRECTORY")))
   (setq package-user-dir directory))
 (package-initialize)
-(seq-do (lambda (directory)
-          (when (file-directory-p directory) (add-to-list 'load-path directory)))
-        (list (expand-file-name ".ci-webx" default-directory)
-              (expand-file-name "~/src/webx.el")))
+(let ((ci-webx (expand-file-name ".ci-webx" default-directory)))
+  (when (file-directory-p ci-webx)
+    (add-to-list 'load-path ci-webx)))
 (add-to-list 'load-path default-directory)
 (require 'webx-test-cdp)
 (webx-test-cdp-assert-sigpipe-ignored "scripts/browser-fixture.el")
@@ -43,10 +42,4 @@
 
 (orgx-web-register)
 (orgx-web-agenda-register)
-(webx-apps-start :host "127.0.0.1"
-                 :port (string-to-number (or (getenv "WEBX_TEST_PORT") "0"))
-                 :mode 'local-only)
-(write-region (number-to-string (webx-server-port webx-apps--server)) nil
-              (getenv "WEBX_TEST_READY") nil 'silent)
-(unless (daemonp)
-  (while t (accept-process-output nil 0.05)))
+(webx-test-cdp-fixture-serve)
