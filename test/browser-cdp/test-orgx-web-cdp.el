@@ -96,22 +96,15 @@
       (should (eq (cdp-page-eval page "document.documentElement.scrollWidth <= innerWidth") t))
       (should-not (cdp-page-errors page)))))
 
-(ert-deftest orgx-web-cdp-e2e ()
-  "Run orgx-web and orgx-agenda browser E2E tests via cdp.el."
-  (skip-unless (webx-test-cdp-chrome-available-p))
-  (webx-test-cdp-with-fixture
-      ((tr base origin)
-       :root orgx-web-cdp--root
-       :setup-fn 'orgx-web-cdp--fixture-setup
-       :requires '(orgx-web orgx-web-agenda)
-       :prefix "/capture"
-       :daemon-prefix "ox-cdp")
-    (webx-test-cdp-run-cases
-     "orgx-web CDP E2E"
-     '(("capture-shell" ox-cdp--test-capture-shell)
-       ("agenda-view" ox-cdp--test-agenda-view)
-       ("mobile-responsive" ox-cdp--test-mobile-responsive))
-     tr base origin)))
+(webx-test-define-e2e-suite orgx-web-cdp
+  :root orgx-web-cdp--root
+  :setup-fn 'orgx-web-cdp--fixture-setup
+  :requires '(orgx-web orgx-web-agenda)
+  :prefix "/capture"
+  :daemon-prefix "ox-cdp"
+  :cases '(("capture-shell" ox-cdp--test-capture-shell)
+           ("agenda-view" ox-cdp--test-agenda-view)
+           ("mobile-responsive" ox-cdp--test-mobile-responsive)))
 
 (provide 'test-orgx-web-cdp)
 ;;; test-orgx-web-cdp.el ends here
