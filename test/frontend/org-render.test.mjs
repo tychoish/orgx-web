@@ -1,4 +1,5 @@
-import { describe, expect, test } from "bun:test";
+import assert from "node:assert/strict";
+import { describe, test } from "node:test";
 import {
   appendOrgTextWithLinks,
   buildCaptureHref,
@@ -33,24 +34,24 @@ function makeDoc() {
 
 describe("orgx.orgRender", () => {
   test("resolveOrgLinkHref rejects unsafe schemes and handles denote links", () => {
-    expect(resolveOrgLinkHref("javascript:alert(1)", "/denote")).toBeNull();
-    expect(resolveOrgLinkHref("JAVASCRIPT:alert(1)", "/denote")).toBeNull();
-    expect(resolveOrgLinkHref("data:text/html,hi", "/denote")).toBeNull();
-    expect(resolveOrgLinkHref("vbscript:msgbox", "/denote")).toBeNull();
-    expect(resolveOrgLinkHref("https://example.com", "/denote")).toBe(
-      "https://example.com",
-    );
-    expect(resolveOrgLinkHref("denote:20261229T131558::#sec", "/denote/")).toBe(
+    assert.strictEqual(resolveOrgLinkHref("javascript:alert(1)", "/denote"), null);
+    assert.strictEqual(resolveOrgLinkHref("JAVASCRIPT:alert(1)", "/denote"), null);
+    assert.strictEqual(resolveOrgLinkHref("data:text/html,hi", "/denote"), null);
+    assert.strictEqual(resolveOrgLinkHref("vbscript:msgbox", "/denote"), null);
+    assert.strictEqual(resolveOrgLinkHref("https://example.com", "/denote"), "https://example.com");
+    assert.strictEqual(
+      resolveOrgLinkHref("denote:20261229T131558::#sec", "/denote/"),
       "/denote/n/20261229T131558#sec",
     );
-    expect(resolveOrgLinkHref("denote:20261229T131558", "")).toBeNull();
+    assert.strictEqual(resolveOrgLinkHref("denote:20261229T131558", ""), null);
   });
 
   test("buildCaptureHref builds encoded capture link", () => {
-    expect(buildCaptureHref("/capture/", "/tmp/a b.org", "Inbox/Sub")).toBe(
+    assert.strictEqual(
+      buildCaptureHref("/capture/", "/tmp/a b.org", "Inbox/Sub"),
       "/capture/?file=%2Ftmp%2Fa%20b.org&headline=Inbox%2FSub",
     );
-    expect(buildCaptureHref("", "/tmp/a.org", "")).toBeNull();
+    assert.strictEqual(buildCaptureHref("", "/tmp/a.org", ""), null);
   });
 
   test("appendOrgTextWithLinks renders denote, file, and tag clusters", () => {
@@ -64,15 +65,15 @@ describe("orgx.orgRender", () => {
       "/capture",
     );
     const links = wrap.children.filter((n) => n.tagName === "a");
-    expect(links).toHaveLength(2);
-    expect(links[0].href).toBe("/denote/n/123");
-    expect(links[0].className).toContain("ox-link-denote");
-    expect(links[1].href).toBe("/capture/?file=%2Ftmp%2Fa.org");
+    assert.strictEqual(links.length, 2);
+    assert.strictEqual(links[0].href, "/denote/n/123");
+    assert.ok(links[0].className.includes("ox-link-denote"));
+    assert.strictEqual(links[1].href, "/capture/?file=%2Ftmp%2Fa.org");
     const tagGroup = wrap.children.find((n) => n.className === "ox-tag-group");
-    expect(tagGroup.children.map((c) => c.textContent)).toEqual([
-      ":work:",
-      ":urgent:",
-    ]);
+    assert.deepStrictEqual(
+      tagGroup.children.map((c) => c.textContent),
+      [":work:", ":urgent:"],
+    );
   });
 
   test("appendOrgTextWithLinks handles bracketed series IDs and ZWSP in denote links", () => {
@@ -86,11 +87,11 @@ describe("orgx.orgRender", () => {
       "/capture",
     );
     const links = wrap.children.filter((n) => n.tagName === "a");
-    expect(links).toHaveLength(2);
-    expect(links[0].href).toBe("/denote/n/20261222T223315");
-    expect(links[0].textContent).toBe("Declarative managed minor mode macro [7a8i]\u200b");
-    expect(links[1].href).toBe("/denote/n/1");
-    expect(links[1].textContent).toBe("Alpha [3b]");
+    assert.strictEqual(links.length, 2);
+    assert.strictEqual(links[0].href, "/denote/n/20261222T223315");
+    assert.strictEqual(links[0].textContent, "Declarative managed minor mode macro [7a8i]\u200b");
+    assert.strictEqual(links[1].href, "/denote/n/1");
+    assert.strictEqual(links[1].textContent, "Alpha [3b]");
   });
 
   test("renderDrawers renders properties and text drawers", () => {
@@ -110,11 +111,11 @@ describe("orgx.orgRender", () => {
       ],
     };
     const out = renderDrawers(doc, null, node, "/denote", "/capture");
-    expect(out.children).toHaveLength(2);
+    assert.strictEqual(out.children.length, 2);
     const dl = out.children[0].children[1];
-    expect(dl.children[0].textContent).toBe("REF");
-    expect(dl.children[1].children[0].href).toBe("/denote/n/42");
+    assert.strictEqual(dl.children[0].textContent, "REF");
+    assert.strictEqual(dl.children[1].children[0].href, "/denote/n/42");
     const pre = out.children[1].children[1];
-    expect(pre.children[1].href).toBe("https://example.com");
+    assert.strictEqual(pre.children[1].href, "https://example.com");
   });
 });

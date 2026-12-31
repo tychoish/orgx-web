@@ -1,4 +1,5 @@
-import { test, expect } from "bun:test";
+import assert from "node:assert/strict";
+import { test } from "node:test";
 import {
   initialState,
   formatTargetPill,
@@ -68,16 +69,17 @@ function makeFakeDoc(idMap = {}) {
 
 test("initial state defaults to shell tab and all filter", () => {
   const st = initialState();
-  expect(st.tab).toBe("shell");
-  expect(st.filter).toBe("all");
-  expect(st.template).toBe("task");
+  assert.strictEqual(st.tab, "shell");
+  assert.strictEqual(st.filter, "all");
+  assert.strictEqual(st.template, "task");
 });
 
 test("formats target pill with basename, headline, and template", () => {
-  expect(formatTargetPill("/home/u/agentic.org", "Tasks", "task"))
-    .toBe("agentic.org:Tasks [task]");
-  expect(formatTargetPill("", "", "note"))
-    .toBe("none [note]");
+  assert.strictEqual(
+    formatTargetPill("/home/u/agentic.org", "Tasks", "task"),
+    "agentic.org:Tasks [task]",
+  );
+  assert.strictEqual(formatTargetPill("", "", "note"), "none [note]");
 });
 
 test("filters nested task tree preserving matching ancestors", () => {
@@ -94,21 +96,21 @@ test("filters nested task tree preserving matching ancestors", () => {
       ]
     }
   ];
-  expect(nodeMatches(tree[0].children[0], "TODO", "tests")).toBe(true);
-  expect(nodeMatches(tree[0].children[1], "TODO", "")).toBe(false);
+  assert.strictEqual(nodeMatches(tree[0].children[0], "TODO", "tests"), true);
+  assert.strictEqual(nodeMatches(tree[0].children[1], "TODO", ""), false);
   const captured = filterTree(tree, "captured", "");
-  expect(captured.length).toBe(1);
-  expect(captured[0].children.length).toBe(1);
-  expect(captured[0].children[0].title).toBe("Write tests");
+  assert.strictEqual(captured.length, 1);
+  assert.strictEqual(captured[0].children.length, 1);
+  assert.strictEqual(captured[0].children[0].title, "Write tests");
 });
 
 test("validates and builds form payloads", () => {
-  expect(buildFormPayload({ title: "   " }, "s1").error).toBe("Title is required.");
+  assert.strictEqual(buildFormPayload({ title: "   " }, "s1").error, "Title is required.");
   const payload = buildFormPayload(
     { title: "  Fix bug ", template: "task", file: " /tmp/a.org ", headline: " Tasks ", body: "details" },
     "orgx-1"
   );
-  expect(payload).toEqual({
+  assert.deepStrictEqual(payload, {
     session: "orgx-1",
     title: "Fix bug",
     template: "task",
@@ -139,25 +141,25 @@ test("seedForm ignores undefined values and reuses formElements", () => {
   });
 
   const els = formElements(doc);
-  expect(els.titleEl).toBe(titleEl);
-  expect(els.bodyEl).toBe(bodyEl);
+  assert.strictEqual(els.titleEl, titleEl);
+  assert.strictEqual(els.bodyEl, bodyEl);
 
   seedForm(doc, { title: "New title" });
-  expect(titleEl.value).toBe("New title");
-  expect(tplEl.value).toBe("note");
-  expect(fileEl.value).toBe("/tmp/keep.org");
-  expect(hlEl.value).toBe("Existing");
-  expect(bodyEl.value).toBe("keep me");
-  expect(bodyEl.value).not.toBe("undefined");
+  assert.strictEqual(titleEl.value, "New title");
+  assert.strictEqual(tplEl.value, "note");
+  assert.strictEqual(fileEl.value, "/tmp/keep.org");
+  assert.strictEqual(hlEl.value, "Existing");
+  assert.strictEqual(bodyEl.value, "keep me");
+  assert.notStrictEqual(bodyEl.value, "undefined");
 
   seedForm(doc, { body: "", headline: "" });
-  expect(bodyEl.value).toBe("");
-  expect(hlEl.value).toBe("");
+  assert.strictEqual(bodyEl.value, "");
+  assert.strictEqual(hlEl.value, "");
 
   const vals = readFormValues(doc);
-  expect(vals.title).toBe("New title");
-  expect(vals.file).toBe("/tmp/keep.org");
-  expect(vals.body).toBe("");
+  assert.strictEqual(vals.title, "New title");
+  assert.strictEqual(vals.file, "/tmp/keep.org");
+  assert.strictEqual(vals.body, "");
 });
 
 test("submitCaptureForm handles 403/400 errors and resets form on success", async () => {
@@ -192,15 +194,15 @@ test("submitCaptureForm handles 403/400 errors and resets form on success", asyn
     }
   };
   submitCaptureForm(doc, "/capture", state, failingHttp, submitBtn, statusEl, mobile, () => { refreshed++; });
-  expect(submitBtn.disabled).toBe(true);
+  assert.strictEqual(submitBtn.disabled, true);
   await Promise.resolve();
   await Promise.resolve();
-  expect(submitBtn.disabled).toBe(false);
-  expect(statusEl.textContent).toBe("Path is outside allowed Org roots");
-  expect(activations).toEqual([]);
-  expect(titleEl.value).toBe("Bad item");
-  expect(bodyEl.value).toBe("Keep body on failure");
-  expect(refreshed).toBe(0);
+  assert.strictEqual(submitBtn.disabled, false);
+  assert.strictEqual(statusEl.textContent, "Path is outside allowed Org roots");
+  assert.deepStrictEqual(activations, []);
+  assert.strictEqual(titleEl.value, "Bad item");
+  assert.strictEqual(bodyEl.value, "Keep body on failure");
+  assert.strictEqual(refreshed, 0);
 
   let resolvePost;
   const pendingHttp = {
@@ -209,16 +211,16 @@ test("submitCaptureForm handles 403/400 errors and resets form on success", asyn
     }
   };
   submitCaptureForm(doc, "/capture", state, pendingHttp, submitBtn, statusEl, mobile, () => { refreshed++; });
-  expect(submitBtn.disabled).toBe(true);
+  assert.strictEqual(submitBtn.disabled, true);
   resolvePost({ message: "Captured." });
   await Promise.resolve();
   await Promise.resolve();
-  expect(submitBtn.disabled).toBe(false);
-  expect(statusEl.textContent).toBe("Captured.");
-  expect(titleEl.value).toBe("");
-  expect(bodyEl.value).toBe("");
-  expect(refreshed).toBe(1);
-  expect(activations).toEqual(["shell"]);
+  assert.strictEqual(submitBtn.disabled, false);
+  assert.strictEqual(statusEl.textContent, "Captured.");
+  assert.strictEqual(titleEl.value, "");
+  assert.strictEqual(bodyEl.value, "");
+  assert.strictEqual(refreshed, 1);
+  assert.deepStrictEqual(activations, ["shell"]);
 });
 
 test("setActiveSession unsubscribes previous and subscribes next", () => {
@@ -231,16 +233,16 @@ test("setActiveSession unsubscribes previous and subscribes next", () => {
   };
 
   setActiveSession("s1", state, shellState, wsClient);
-  expect(state.session).toBe("s1");
-  expect(calls).toEqual([["setSession", "s1"], ["sub", "shell:s1"]]);
+  assert.strictEqual(state.session, "s1");
+  assert.deepStrictEqual(calls, [["setSession", "s1"], ["sub", "shell:s1"]]);
 
   calls.length = 0;
   setActiveSession("s1", state, shellState, wsClient);
-  expect(calls).toEqual([]);
+  assert.deepStrictEqual(calls, []);
 
   setActiveSession("s2", state, shellState, wsClient);
-  expect(state.session).toBe("s2");
-  expect(calls).toEqual([
+  assert.strictEqual(state.session, "s2");
+  assert.deepStrictEqual(calls, [
     ["unsub", "shell:s1"],
     ["setSession", "s2"],
     ["sub", "shell:s2"]
@@ -254,19 +256,19 @@ test("applySessionMeta reads meta or top-level without clobbering omitted fields
   state.template = "note";
 
   applySessionMeta(state, { id: "s1" });
-  expect(state.file).toBe("/tmp/orig.org");
-  expect(state.headline).toBe("Inbox");
-  expect(state.template).toBe("note");
+  assert.strictEqual(state.file, "/tmp/orig.org");
+  assert.strictEqual(state.headline, "Inbox");
+  assert.strictEqual(state.template, "note");
 
   applySessionMeta(state, { id: "s2", meta: { file: "/tmp/m.org", headline: "", template: "task" } });
-  expect(state.file).toBe("/tmp/m.org");
-  expect(state.headline).toBe("");
-  expect(state.template).toBe("task");
+  assert.strictEqual(state.file, "/tmp/m.org");
+  assert.strictEqual(state.headline, "");
+  assert.strictEqual(state.template, "task");
 
   applySessionMeta(state, { id: "s3", file: "/tmp/top.org", headline: "Tasks", template: "idea" });
-  expect(state.file).toBe("/tmp/top.org");
-  expect(state.headline).toBe("Tasks");
-  expect(state.template).toBe("idea");
+  assert.strictEqual(state.file, "/tmp/top.org");
+  assert.strictEqual(state.headline, "Tasks");
+  assert.strictEqual(state.template, "idea");
 });
 
 test("handleWsEvent filters output by session, handles switch, and ignores control frames", () => {
@@ -315,16 +317,16 @@ test("handleWsEvent filters output by session, handles switch, and ignores contr
   // Invalid JSON and control message ignored
   handleWsEvent("{bad", ctx);
   handleWsEvent(JSON.stringify({ type: "subscribed", topic: "tasks" }), ctx);
-  expect(appended.length).toBe(0);
+  assert.strictEqual(appended.length, 0);
 
   // Other session output filtered out
   handleWsEvent(JSON.stringify({ type: "shell:output", session: "s2", text: "nope" }), ctx);
-  expect(appended.length).toBe(0);
+  assert.strictEqual(appended.length, 0);
 
   // Matching session output rendered
   handleWsEvent(JSON.stringify({ type: "shell:output", session: "s1", text: "ok" }), ctx);
-  expect(appended.length).toBe(1);
-  expect(rendered.length).toBe(1);
+  assert.strictEqual(appended.length, 1);
+  assert.strictEqual(rendered.length, 1);
 
   // Switch replaces transcript and reads session.meta
   handleWsEvent(JSON.stringify({
@@ -332,17 +334,17 @@ test("handleWsEvent filters output by session, handles switch, and ignores contr
     session: { id: "s2", meta: { file: "/tmp/b.org", headline: "Work", template: "note" } },
     transcript: [{ kind: "output", text: "hello" }]
   }), ctx);
-  expect(state.session).toBe("s2");
-  expect(state.file).toBe("/tmp/b.org");
-  expect(state.headline).toBe("Work");
-  expect(state.template).toBe("note");
-  expect(cleared).toBe(1);
-  expect(replaced).toEqual([{ kind: "output", text: "hello" }]);
-  expect(rendered.length).toBe(2);
-  expect(refreshed).toBe(1);
-  expect(pills).toBe(1);
-  expect(wsCalls).toContainEqual(["unsub", "shell:s1"]);
-  expect(wsCalls).toContainEqual(["sub", "shell:s2"]);
+  assert.strictEqual(state.session, "s2");
+  assert.strictEqual(state.file, "/tmp/b.org");
+  assert.strictEqual(state.headline, "Work");
+  assert.strictEqual(state.template, "note");
+  assert.strictEqual(cleared, 1);
+  assert.deepStrictEqual(replaced, [{ kind: "output", text: "hello" }]);
+  assert.strictEqual(rendered.length, 2);
+  assert.strictEqual(refreshed, 1);
+  assert.strictEqual(pills, 1);
+  assert.ok(wsCalls.some((c) => c[0] === "unsub" && c[1] === "shell:s1"));
+  assert.ok(wsCalls.some((c) => c[0] === "sub" && c[1] === "shell:s2"));
 
   // shell:sessions changing active clears transcript and refreshes tasks
   handleWsEvent(JSON.stringify({
@@ -350,11 +352,11 @@ test("handleWsEvent filters output by session, handles switch, and ignores contr
     active: "s3",
     sessions: [{ id: "s3", meta: { file: "/tmp/c.org", headline: "Log", template: "task" } }]
   }), ctx);
-  expect(state.session).toBe("s3");
-  expect(state.file).toBe("/tmp/c.org");
-  expect(cleared).toBe(2);
-  expect(refreshed).toBe(2);
-  expect(sessionsRendered).toBe(1);
+  assert.strictEqual(state.session, "s3");
+  assert.strictEqual(state.file, "/tmp/c.org");
+  assert.strictEqual(cleared, 2);
+  assert.strictEqual(refreshed, 2);
+  assert.strictEqual(sessionsRendered, 1);
 });
 
 test("renderCompletions clears completions when a chip is clicked", () => {
@@ -362,11 +364,11 @@ test("renderCompletions clears completions when a chip is clicked", () => {
   const inputEl = makeFakeElement("input");
   const doc = makeFakeDoc();
   renderCompletions(doc, completionsEl, inputEl, ["/target ", "/template "]);
-  expect(completionsEl.children.length).toBe(2);
+  assert.strictEqual(completionsEl.children.length, 2);
   completionsEl.children[0].click();
-  expect(inputEl.value).toBe("/target ");
-  expect(completionsEl.textContent).toBe("");
-  expect(inputEl.focused).toBe(true);
+  assert.strictEqual(inputEl.value, "/target ");
+  assert.strictEqual(completionsEl.textContent, "");
+  assert.strictEqual(inputEl.focused, true);
 });
 
 test("renderTaskExplorer shows toggle for body leaves, updates aria-label, and auto-expands on filter", () => {
@@ -408,19 +410,19 @@ test("renderTaskExplorer shows toggle for body leaves, updates aria-label, and a
 
   // Filtered view auto-expands even when collapseStore returns false
   renderTaskExplorer(doc, container, snapshot, "TODO", "", collapsedStore, { el: customEl });
-  expect(customElCalls).toBeGreaterThan(0);
+  assert.ok(customElCalls > 0);
   const rootNode = container.children[0].children[1];
   const rootToggle = rootNode.children[0].children[0];
   const childBox = rootNode.children[1];
-  expect(rootToggle.textContent).toBe("▾");
-  expect(rootToggle.getAttribute("aria-label")).toBe("Collapse");
-  expect(childBox.hidden).toBe(false);
+  assert.strictEqual(rootToggle.textContent, "▾");
+  assert.strictEqual(rootToggle.getAttribute("aria-label"), "Collapse");
+  assert.strictEqual(childBox.hidden, false);
 
   // Clicking toggle updates aria-label and glyph
   rootToggle.click();
-  expect(rootToggle.textContent).toBe("▸");
-  expect(rootToggle.getAttribute("aria-label")).toBe("Expand");
-  expect(childBox.hidden).toBe(true);
+  assert.strictEqual(rootToggle.textContent, "▸");
+  assert.strictEqual(rootToggle.getAttribute("aria-label"), "Expand");
+  assert.strictEqual(childBox.hidden, true);
 
   // Unfiltered view: leaf with body gets arrow; empty leaf gets dot and disabled
   renderTaskExplorer(doc, container, snapshot, "all", "", collapsedStore, { el: customEl });
@@ -429,23 +431,26 @@ test("renderTaskExplorer shows toggle for body leaves, updates aria-label, and a
   rootToggle2.click(); // expand root
   const leafWithBody = rootNode2.children[1].children[0];
   const bodyToggle = leafWithBody.children[0].children[0];
-  expect(bodyToggle.textContent).toBe("▸");
-  expect(bodyToggle.disabled).toBe(false);
+  assert.strictEqual(bodyToggle.textContent, "▸");
+  assert.strictEqual(bodyToggle.disabled, false);
   bodyToggle.click();
-  expect(bodyToggle.textContent).toBe("▾");
-  expect(bodyToggle.getAttribute("aria-label")).toBe("Collapse");
+  assert.strictEqual(bodyToggle.textContent, "▾");
+  assert.strictEqual(bodyToggle.getAttribute("aria-label"), "Collapse");
 
   const emptyLeaf = rootNode2.children[1].children[1];
   const emptyToggle = emptyLeaf.children[0].children[0];
-  expect(emptyToggle.textContent).toBe("·");
-  expect(emptyToggle.disabled).toBe(true);
+  assert.strictEqual(emptyToggle.textContent, "·");
+  assert.strictEqual(emptyToggle.disabled, true);
 });
 
 test("appendOrgTextWithLinks renders safe Org, Denote, internal links, and inline tags without XSS", () => {
-  expect(resolveOrgLinkHref("https://example.com", "")).toBe("https://example.com");
-  expect(resolveOrgLinkHref("denote:20261226T100000::#anchor", "/denote")).toBe("/denote/n/20261226T100000#anchor");
-  expect(resolveOrgLinkHref("denote:20261226T100000", "")).toBe(null);
-  expect(resolveOrgLinkHref("javascript:alert(1)", "/denote")).toBe(null);
+  assert.strictEqual(resolveOrgLinkHref("https://example.com", ""), "https://example.com");
+  assert.strictEqual(
+    resolveOrgLinkHref("denote:20261226T100000::#anchor", "/denote"),
+    "/denote/n/20261226T100000#anchor",
+  );
+  assert.strictEqual(resolveOrgLinkHref("denote:20261226T100000", ""), null);
+  assert.strictEqual(resolveOrgLinkHref("javascript:alert(1)", "/denote"), null);
 
   // When denote-web is available, denote: links become clickable anchors.
   const doc = makeFakeDoc();
@@ -457,29 +462,29 @@ test("appendOrgTextWithLinks renders safe Org, Denote, internal links, and inlin
     "/denote"
   );
   const links = box.children.filter((c) => c.tagName === "A");
-  expect(links.length).toBe(2);
-  expect(links[0].href).toBe("/denote/n/20261226T100000");
-  expect(links[0].textContent).toBe("Root");
-  expect(links[0].getAttribute("title")).toBe("Open in Denote: 20261226T100000");
-  expect(links[1].href).toBe("https://example.com/a");
-  expect(links[1].getAttribute("target")).toBe("_blank");
+  assert.strictEqual(links.length, 2);
+  assert.strictEqual(links[0].href, "/denote/n/20261226T100000");
+  assert.strictEqual(links[0].textContent, "Root");
+  assert.strictEqual(links[0].getAttribute("title"), "Open in Denote: 20261226T100000");
+  assert.strictEqual(links[1].href, "https://example.com/a");
+  assert.strictEqual(links[1].getAttribute("target"), "_blank");
   const fileSpan = box.children.find((c) => c.className === "ox-link-file");
-  expect(fileSpan.textContent).toBe("a.org");
+  assert.strictEqual(fileSpan.textContent, "a.org");
   const internalSpan = box.children.find((c) => c.className === "ox-link-internal");
-  expect(internalSpan.textContent).toBe("Task");
-  expect(internalSpan.getAttribute("title")).toBe("Org link: id:abc-1");
+  assert.strictEqual(internalSpan.textContent, "Task");
+  assert.strictEqual(internalSpan.getAttribute("title"), "Org link: id:abc-1");
   const tagGroup = box.children.find((c) => c.className === "ox-tag-group");
-  expect(tagGroup).toBeTruthy();
-  expect(tagGroup.children.map((c) => c.textContent)).toEqual([":work:", ":emacs:"]);
-  expect(box.children.some((c) => c.tagName === "SCRIPT")).toBe(false);
+  assert.ok(tagGroup);
+  assert.deepStrictEqual(tagGroup.children.map((c) => c.textContent), [":work:", ":emacs:"]);
+  assert.strictEqual(box.children.some((c) => c.tagName === "SCRIPT"), false);
 
   // When denote-web is unavailable, denote: links render as unresolved spans with tooltip.
   const box2 = makeFakeElement("div");
   appendOrgTextWithLinks(doc, box2, "Ref [[denote:20261226T100000][Root]]", "");
-  expect(box2.children.filter((c) => c.tagName === "A").length).toBe(0);
+  assert.strictEqual(box2.children.filter((c) => c.tagName === "A").length, 0);
   const unresolved = box2.children.find((c) => c.className === "ox-link-denote ox-link-unresolved");
-  expect(unresolved).toBeTruthy();
-  expect(unresolved.getAttribute("title")).toContain("denote-web not available");
+  assert.ok(unresolved);
+  assert.ok(unresolved.getAttribute("title").includes("denote-web not available"));
 });
 
 test("filterTree hides DONE and cancelled tasks when hideDone is true", () => {
@@ -497,10 +502,10 @@ test("filterTree hides DONE and cancelled tasks when hideDone is true", () => {
     }
   ];
   const visible = filterTree(tree, "all", "", true);
-  expect(visible.length).toBe(1);
-  expect(visible[0].children.map((c) => c.title)).toEqual(["Open task"]);
+  assert.strictEqual(visible.length, 1);
+  assert.deepStrictEqual(visible[0].children.map((c) => c.title), ["Open task"]);
   const withDone = filterTree(tree, "all", "", false);
-  expect(withDone[0].children.length).toBe(3);
+  assert.strictEqual(withDone[0].children.length, 3);
 });
 
 test("renderTaskExplorer sets data-level, omits stars, and uses target icon button", () => {
@@ -530,13 +535,13 @@ test("renderTaskExplorer sets data-level, omits stars, and uses target icon butt
   };
   renderTaskExplorer(doc, container, snapshot, "all", "", null, {});
   const rootNode = container.children[0].children[1];
-  expect(rootNode.getAttribute("data-level")).toBe("1");
-  expect(rootNode.children[0].children.some((c) => c.className === "ox-node-stars")).toBe(false);
+  assert.strictEqual(rootNode.getAttribute("data-level"), "1");
+  assert.strictEqual(rootNode.children[0].children.some((c) => c.className === "ox-node-stars"), false);
   const targetBtn = rootNode.children[0].children.find((c) => c.className === "ox-target-btn");
-  expect(targetBtn.textContent).toBe("◎");
-  expect(targetBtn.getAttribute("aria-label")).toBe("Set as capture target");
+  assert.strictEqual(targetBtn.textContent, "◎");
+  assert.strictEqual(targetBtn.getAttribute("aria-label"), "Set as capture target");
   const childNode = rootNode.children[1].children[0];
-  expect(childNode.getAttribute("data-level")).toBe("2");
+  assert.strictEqual(childNode.getAttribute("data-level"), "2");
 });
 
 test("buildCommanderItems includes shells, templates, commands, and flattened targets", () => {
@@ -568,12 +573,12 @@ test("buildCommanderItems includes shells, templates, commands, and flattened ta
     ]
   };
   const items = buildCommanderItems(state);
-  expect(items.some((i) => i.kind === "shell" && i.sessionId === "s1" && i.meta === "active")).toBe(true);
-  expect(items.some((i) => i.kind === "action" && i.command === "/new")).toBe(true);
-  expect(items.some((i) => i.kind === "template" && i.command === "/template note")).toBe(true);
+  assert.strictEqual(items.some((i) => i.kind === "shell" && i.sessionId === "s1" && i.meta === "active"), true);
+  assert.strictEqual(items.some((i) => i.kind === "action" && i.command === "/new"), true);
+  assert.strictEqual(items.some((i) => i.kind === "template" && i.command === "/template note"), true);
   const undo = items.find((i) => i.id === "cmd:undo");
-  expect(undo.preview).toContain("Last captured item");
-  expect(items.some((i) => i.command === "/escape" || i.command === "/capture")).toBe(false);
+  assert.ok(undo.preview.includes("Last captured item"));
+  assert.strictEqual(items.some((i) => i.command === "/escape" || i.command === "/capture"), false);
   const targets = items.filter((i) => i.kind === "target");
-  expect(targets.map((t) => t.label)).toEqual(["inbox.org:Inbox", "inbox.org:Inbox/Subtask"]);
+  assert.deepStrictEqual(targets.map((t) => t.label), ["inbox.org:Inbox", "inbox.org:Inbox/Subtask"]);
 });

@@ -1,4 +1,5 @@
-import { describe, expect, test } from "bun:test";
+import assert from "node:assert/strict";
+import { describe, test } from "node:test";
 import {
   buildCommandItems,
   filterSnapshotSections,
@@ -75,14 +76,15 @@ function makeDoc() {
 
 describe("orgx.agendaApp", () => {
   test("shiftIsoDate, spanStepDays, and viewUrl compute shareable state", () => {
-    expect(shiftIsoDate("2026-12-30", 1)).toBe("2026-12-31");
-    expect(shiftIsoDate("2026-12-30", 7)).toBe("2027-01-06");
-    expect(shiftIsoDate("2026-12-30", -1)).toBe("2026-12-29");
-    expect(spanStepDays("day")).toBe(1);
-    expect(spanStepDays("week")).toBe(7);
-    expect(spanStepDays("fortnight")).toBe(14);
-    expect(spanStepDays("month")).toBe(30);
-    expect(viewUrl("/agenda", "dc", "week", "2026-12-30", "work")).toBe(
+    assert.strictEqual(shiftIsoDate("2026-12-30", 1), "2026-12-31");
+    assert.strictEqual(shiftIsoDate("2026-12-30", 7), "2027-01-06");
+    assert.strictEqual(shiftIsoDate("2026-12-30", -1), "2026-12-29");
+    assert.strictEqual(spanStepDays("day"), 1);
+    assert.strictEqual(spanStepDays("week"), 7);
+    assert.strictEqual(spanStepDays("fortnight"), 14);
+    assert.strictEqual(spanStepDays("month"), 30);
+    assert.strictEqual(
+      viewUrl("/agenda", "dc", "week", "2026-12-30", "work"),
       "/agenda/v/dc?span=week&date=2026-12-30&q=work",
     );
   });
@@ -102,15 +104,15 @@ describe("orgx.agendaApp", () => {
         },
       ],
     };
-    expect(itemMatches(snap.sections[0].items[0], "todo", "ship", "A", "work.org")).toBe(true);
-    expect(itemMatches(snap.sections[0].items[0], "all", "", "B", "")).toBe(false);
-    expect(itemMatches(snap.sections[0].items[1], "all", "", "", "work.org")).toBe(false);
-    expect(filterSnapshotSections(snap, "scheduled", "", "", "").totalCount).toBe(1);
-    expect(filterSnapshotSections(snap, "deadline", "", "", "").totalCount).toBe(1);
-    expect(filterSnapshotSections(snap, "todo", "ops", "", "").totalCount).toBe(1);
-    expect(filterSnapshotSections(snap, "all", "", "B", "").totalCount).toBe(1);
-    expect(filterSnapshotSections(snap, "all", "", "", "home.org").totalCount).toBe(1);
-    expect(filterSnapshotSections(snap, "all", "nonexistent", "", "").totalCount).toBe(0);
+    assert.strictEqual(itemMatches(snap.sections[0].items[0], "todo", "ship", "A", "work.org"), true);
+    assert.strictEqual(itemMatches(snap.sections[0].items[0], "all", "", "B", ""), false);
+    assert.strictEqual(itemMatches(snap.sections[0].items[1], "all", "", "", "work.org"), false);
+    assert.strictEqual(filterSnapshotSections(snap, "scheduled", "", "", "").totalCount, 1);
+    assert.strictEqual(filterSnapshotSections(snap, "deadline", "", "", "").totalCount, 1);
+    assert.strictEqual(filterSnapshotSections(snap, "todo", "ops", "", "").totalCount, 1);
+    assert.strictEqual(filterSnapshotSections(snap, "all", "", "B", "").totalCount, 1);
+    assert.strictEqual(filterSnapshotSections(snap, "all", "", "", "home.org").totalCount, 1);
+    assert.strictEqual(filterSnapshotSections(snap, "all", "nonexistent", "", "").totalCount, 0);
   });
 
   test("buildCommandItems includes views, filters, settings, and actions", () => {
@@ -132,11 +134,11 @@ describe("orgx.agendaApp", () => {
       setFont: noop,
       refresh: noop,
     });
-    expect(items.some((i) => i.kind === "view" && i.key === "dc")).toBe(true);
-    expect(items.some((i) => i.kind === "filter")).toBe(true);
-    expect(items.some((i) => i.kind === "setting" && i.label.includes("Show entry details"))).toBe(true);
-    expect(items.some((i) => i.kind === "setting" && i.label.includes("Disable inline entry"))).toBe(true);
-    expect(items.some((i) => i.kind === "action" && i.label.includes("Refresh"))).toBe(true);
+    assert.strictEqual(items.some((i) => i.kind === "view" && i.key === "dc"), true);
+    assert.strictEqual(items.some((i) => i.kind === "filter"), true);
+    assert.strictEqual(items.some((i) => i.kind === "setting" && i.label.includes("Show entry details")), true);
+    assert.strictEqual(items.some((i) => i.kind === "setting" && i.label.includes("Disable inline entry")), true);
+    assert.strictEqual(items.some((i) => i.kind === "action" && i.label.includes("Refresh")), true);
   });
 
   test("renderStream right-aligns tags/capture icon and filters by file click", () => {
@@ -157,7 +159,7 @@ describe("orgx.agendaApp", () => {
       expandedInline: new Set(),
     };
     renderStream(doc, stream, emptyState, "/agenda", () => {}, () => {}, () => {});
-    expect(stream.children[0].className).toBe("webx-empty-state");
+    assert.strictEqual(stream.children[0].className, "webx-empty-state");
 
     const populated = {
       ...emptyState,
@@ -188,16 +190,16 @@ describe("orgx.agendaApp", () => {
     let filteredFile = null;
     renderStream(doc, stream, populated, "/agenda", (it) => { clicked = it; }, (f) => { filteredFile = f; }, () => {});
     const sec = stream.children[0];
-    expect(sec.className).toContain("oa-section--today");
+    assert.ok(sec.className.includes("oa-section--today"));
     const li = sec.children[1].children[0];
     const top = li.children[0];
     const meta = li.children[1];
     const right = top.children[top.children.length - 1];
-    expect(right.className).toBe("oa-item-right");
-    expect(right.children[1].className).toBe("oa-capture-icon");
+    assert.strictEqual(right.className, "oa-item-right");
+    assert.strictEqual(right.children[1].className, "oa-capture-icon");
     top.children[2].emit("click");
-    expect(clicked.id).toBe("x1");
+    assert.strictEqual(clicked.id, "x1");
     meta.children[0].emit("click");
-    expect(filteredFile).toBe("a.org");
+    assert.strictEqual(filteredFile, "a.org");
   });
 });
