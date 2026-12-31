@@ -6,13 +6,57 @@
 
 ;;; Code:
 
+(require 'cl-lib)
 (require 'ert)
 (require 'cdp)
 (require 'webx-test-cdp)
 
+(declare-function orgx-web-agenda-register "orgx-web-agenda" ())
+(declare-function orgx-web-register "orgx-web" ())
+(declare-function orgx-web-shell--ensure-session-for-buffer "orgx-web-shell" (shell buf))
+(declare-function orgx-web-shell-create "orgx-web-shell" ())
+(declare-function orgx-web-shell-new-buffer "orgx-web-shell" (&rest args))
+
+(defvar org-agenda-custom-commands)
+(defvar org-agenda-files)
+(defvar org-directory)
+(defvar orgx-capture-shell-default-file)
+(defvar orgx-capture-shell-default-headline)
+(defvar orgx-capture-shell-target-directory-alist)
+(defvar orgx-web-agenda-async-mode)
+(defvar orgx-web-allow-task-mutations)
+(defvar orgx-web-shell--controller)
+(defvar orgx-web-task-files)
+
 (defvar orgx-web-cdp--root
   (expand-file-name "../.." (file-name-directory (or load-file-name buffer-file-name)))
   "Root directory of the orgx-web repository.")
+
+(defun orgx-web-cdp--fixture-setup (directory)
+  "Configure isolated Org fixtures in DIRECTORY and register orgx-web apps."
+  (let ((org-file (expand-file-name "tasks.org" directory)))
+    (with-temp-file org-file
+      (insert "* Inbox\n"
+              "** TODO Existing task :work:\n"
+              "SCHEDULED: <2026-12-30 Wed>\n"
+              ":PROPERTIES:\n:CUSTOM_ID: ox-task-1\n:END:\n"
+              "Task detail body.\n"))
+    (setq org-directory directory
+          org-agenda-files (list org-file)
+          org-agenda-custom-commands '(("dt" "Custom TODOs" todo "TODO" nil))
+          orgx-web-task-files (list org-file)
+          orgx-web-allow-task-mutations t
+          orgx-web-agenda-async-mode 'sync
+          orgx-capture-shell-default-file org-file
+          orgx-capture-shell-default-headline "Inbox"
+          orgx-capture-shell-target-directory-alist nil)
+    (let* ((shell (orgx-web-shell-create))
+           (buf (orgx-web-shell-new-buffer :file org-file :headline "Inbox"))
+           (sid (orgx-web-shell--ensure-session-for-buffer shell buf)))
+      (setq orgx-web-shell--controller shell)
+      (aset shell (cl-struct-slot-offset 'webx-shell 'active-session-id) sid)))
+  (orgx-web-register)
+  (orgx-web-agenda-register))
 
 (defun ox-cdp--test-capture-shell (tr _base origin)
   (cdp-with-context (page tr :viewport '(1280 800))
@@ -58,6 +102,8 @@
   (webx-test-cdp-with-fixture
       ((tr base origin)
        :root orgx-web-cdp--root
+       :setup-fn 'orgx-web-cdp--fixture-setup
+       :requires '(orgx-web orgx-web-agenda)
        :prefix "/capture"
        :daemon-prefix "ox-cdp")
     (webx-test-cdp-run-cases
