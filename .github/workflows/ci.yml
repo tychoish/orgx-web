@@ -41,34 +41,11 @@ jobs:
   frontend:
     runs-on: ubuntu-latest
     container: silex/emacs:30.2-ci
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v5
 
-      - uses: actions/checkout@v5
+      - name: Check, build, and test frontend and CDP E2E
+        uses: tychoish/elisp-ci/webx@main
         with:
-          repository: tychoish/webx.el
-          path: .ci-webx
-
-      - name: Install Chromium
-        run: |
-          apt-get update
-          apt-get install -y chromium
-
-      - name: Cache Eliscript toolchain
-        uses: actions/cache@v4
-        with:
-          path: ~/.cache/webx-eliscript
-          key: webx-eliscript-${{ runner.os }}-${{ hashFiles('.ci-webx/webx-build.el') }}
-          restore-keys: |
-            webx-eliscript-${{ runner.os }}-
-
-      - name: Build and run Eliscript frontend unit tests in headless Chromium
-        uses: tychoish/elisp-ci/eval@main
-        with:
-          elpaish: true
-          cache: true
-          dependencies: "web-server logx uuidgen"
-          cache-dir: .ci-elpa
-          load-paths: .ci-webx
-          eval: "(progn (require 'webx-build) (webx-build-frontend default-directory) (require 'webx-test-browser) (princ (webx-test-frontend-browser default-directory :skip-build t)) (terpri))"
+          dependencies: "orgx webx logx cdp"

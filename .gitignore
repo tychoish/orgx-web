@@ -1,11 +1,9 @@
 *.elc
-node_modules/
 assets/raw/
 assets/dist/
 assets/test-raw/
 assets/test-dist/
 coverage/
 test-results/
-playwright-report/
 .ci-elpa/
 .ci-webx/
