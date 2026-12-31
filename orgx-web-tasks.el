@@ -406,18 +406,20 @@ TARGET-SPEC is a plist accepting `:id', `:customId', `:orgId',
         (setq found (point))))
     found))
 
-(defun orgx-web-tasks-set-todo (file target-spec &optional new-state)
-  "Set TODO state for heading identified by TARGET-SPEC in FILE.
-TARGET-SPEC is a plist accepting `:customId', `:orgId', `:pos', or
-`:headlinePath'.  When NEW-STATE is nil or empty, cycle with
-`org-todo'.  Returns plist (:file F :title T :todo NEW :headlinePath P)
-or signals `user-error'."
+(defun orgx-web-tasks--with-heading (file target-spec fn)
+  "Open FILE, locate heading for TARGET-SPEC, and call FN at its start.
+Refuses to mutate a live buffer with unsaved edits and cleanly reverts
+unmodified buffers whose file changed on disk.  Signals
+`orgx-web-tasks-not-found' when no heading matches TARGET-SPEC."
   (let ((expanded (expand-file-name file)))
     (unless (file-readable-p expanded)
       (user-error "Org file not readable: %s" expanded))
     (let ((already-open (get-file-buffer expanded)))
       (when (and already-open (buffer-modified-p already-open))
         (user-error "Buffer has unsaved edits: %s" expanded))
+      (when (and already-open (not (verify-visited-file-modtime already-open)))
+        (with-current-buffer already-open
+          (revert-buffer t t t)))
       (let* ((buf (or already-open (find-file-noselect expanded t)))
              (opened-here (not already-open)))
         (unwind-protect
@@ -433,77 +435,67 @@ or signals `user-error'."
                                            (file-name-nondirectory expanded)))))
                    (goto-char found)
                    (org-back-to-heading t)
-                   (let ((arg (and (stringp new-state)
-                                   (not (string-empty-p new-state))
-                                   new-state)))
-                     (when (and arg (not (member arg org-todo-keywords-1)))
-                       (user-error "Unknown TODO keyword: %s" arg))
-                     (let ((org-use-fast-todo-selection nil)
-                           (org-log-done nil))
-                       (if arg
-                           (org-todo arg)
-                         (org-todo))))
-                   (let* ((todo (or (org-get-todo-state) ""))
-                          (title (org-get-heading t t t t))
-                          (path (mapconcat #'identity (org-get-outline-path t) "/")))
-                     (save-buffer)
-                     (unless orgx-web-tasks--hooks-installed
-                       (orgx-web-tasks-invalidate expanded t))
-                     (logx-info :cat 'orgx-web :msg "Updated task TODO state"
-                                :file expanded :title title :todo todo)
-                     (list :file expanded
-                           :title title
-                           :todo todo
-                           :headlinePath path))))))
+                   (funcall fn expanded)))))
           (when (and opened-here (buffer-live-p buf))
             (with-current-buffer buf (set-buffer-modified-p nil))
             (kill-buffer buf)))))))
+
+(defun orgx-web-tasks-set-todo (file target-spec &optional new-state)
+  "Set TODO state for heading identified by TARGET-SPEC in FILE.
+TARGET-SPEC is a plist accepting `:id', `:customId', `:orgId', `:pos',
+or `:headlinePath'.  When NEW-STATE is nil or empty, cycle with
+`org-todo'.  Returns plist (:file F :title T :todo NEW :headlinePath P)
+or signals `user-error'."
+  (orgx-web-tasks--with-heading
+   file target-spec
+   (lambda (expanded)
+     (let ((arg (and (stringp new-state)
+                     (not (string-empty-p new-state))
+                     new-state)))
+       (when (and arg (not (member arg org-todo-keywords-1)))
+         (user-error "Unknown TODO keyword: %s" arg))
+       (let ((org-use-fast-todo-selection nil)
+             (org-log-done nil))
+         (if arg
+             (org-todo arg)
+           (org-todo))))
+     (let* ((todo (or (org-get-todo-state) ""))
+            (title (org-get-heading t t t t))
+            (path (mapconcat #'identity (org-get-outline-path t) "/")))
+       (save-buffer)
+       (unless orgx-web-tasks--hooks-installed
+         (orgx-web-tasks-invalidate expanded t))
+       (logx-info :cat 'orgx-web :msg "Updated task TODO state"
+                  :file expanded :title title :todo todo)
+       (list :file expanded
+             :title title
+             :todo todo
+             :headlinePath path)))))
 
 (defun orgx-web-tasks-delete-entry (file target-spec)
   "Delete heading identified by TARGET-SPEC from FILE.
 TARGET-SPEC is a plist accepting `:id', `:customId', `:orgId',
 `:headlinePath', or `:pos'.  Refuses to mutate a live buffer with
 unsaved edits.  Returns plist (:ok t :file F :title T :headlinePath P)."
-  (let ((expanded (expand-file-name file)))
-    (unless (file-readable-p expanded)
-      (user-error "Org file not readable: %s" expanded))
-    (let ((already-open (get-file-buffer expanded)))
-      (when (and already-open (buffer-modified-p already-open))
-        (user-error "Buffer has unsaved edits: %s" expanded))
-      (let* ((buf (or already-open (find-file-noselect expanded t)))
-             (opened-here (not already-open)))
-        (unwind-protect
-            (with-current-buffer buf
-              (unless (derived-mode-p 'org-mode)
-                (org-mode))
-              (save-excursion
-                (org-with-wide-buffer
-                 (let ((found (orgx-web-tasks--locate-heading target-spec)))
-                   (unless found
-                     (signal 'orgx-web-tasks-not-found
-                             (list (format "Heading not found in %s"
-                                           (file-name-nondirectory expanded)))))
-                   (goto-char found)
-                   (org-back-to-heading t)
-                   (let* ((beg (point))
-                          (title (org-get-heading t t t t))
-                          (path (mapconcat #'identity (org-get-outline-path t) "/"))
-                          (end (save-excursion
-                                 (org-end-of-subtree t t)
-                                 (point))))
-                     (delete-region beg end)
-                     (save-buffer)
-                     (unless orgx-web-tasks--hooks-installed
-                       (orgx-web-tasks-invalidate expanded t))
-                     (logx-info :cat 'orgx-web :msg "Deleted Org entry"
-                                :file expanded :title title)
-                     (list :ok t
-                           :file expanded
-                           :title title
-                           :headlinePath path))))))
-          (when (and opened-here (buffer-live-p buf))
-            (with-current-buffer buf (set-buffer-modified-p nil))
-            (kill-buffer buf)))))))
+  (orgx-web-tasks--with-heading
+   file target-spec
+   (lambda (expanded)
+     (let* ((beg (point))
+            (title (org-get-heading t t t t))
+            (path (mapconcat #'identity (org-get-outline-path t) "/"))
+            (end (save-excursion
+                   (org-end-of-subtree t t)
+                   (point))))
+       (delete-region beg end)
+       (save-buffer)
+       (unless orgx-web-tasks--hooks-installed
+         (orgx-web-tasks-invalidate expanded t))
+       (logx-info :cat 'orgx-web :msg "Deleted Org entry"
+                  :file expanded :title title)
+       (list :ok t
+             :file expanded
+             :title title
+             :headlinePath path)))))
 
 (provide 'orgx-web-tasks)
 

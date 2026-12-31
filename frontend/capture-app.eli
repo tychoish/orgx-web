@@ -580,7 +580,7 @@
                               ""))))
               (js-call
                 (js-call
-                  (js-call http :fetchJson url (js-object :method "DELETE"))
+                  (js-call http :deleteJson url)
                   :then (lambda (res)
                     (when (and res (get res :message) shellApi)
                       (js-call shellApi :renderEntry (js-object :kind "output" :text (get res :message))))

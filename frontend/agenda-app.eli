@@ -606,7 +606,7 @@
                                    ""))))
                   (js-call
                     (js-call
-                      (js-call http :fetchJson url (js-object :method "DELETE"))
+                      (js-call http :deleteJson url)
                       :then (lambda ()
                               (js-call (get state :detailCache) :delete id)
                               (js-call (get state :cache) :clear)

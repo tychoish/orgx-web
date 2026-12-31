@@ -179,6 +179,19 @@
         (orgx-web-tasks-delete-entry file '(:id "dirty-del-1"))
         :type 'user-error)))))
 
+(ert-deftest test-orgx-web-tasks-delete-entry-reverts-stale-clean-buffer ()
+  (test-orgx-web-tasks--with-temp-org
+   "* TODO Old item\n:PROPERTIES:\n:CUSTOM_ID: stale-1\n:END:\n"
+   (lambda (file)
+     (let ((buf (find-file-noselect file t)))
+       (should-not (buffer-modified-p buf))
+       ;; Simulate external rewrite on disk without modifying the Emacs buffer.
+       (with-temp-file file
+         (insert "* TODO New item\n:PROPERTIES:\n:CUSTOM_ID: stale-2\n:END:\n"))
+       (let ((res (orgx-web-tasks-delete-entry file '(:id "stale-2"))))
+         (should (eq (plist-get res :ok) t))
+         (should (equal (plist-get res :title) "New item")))))))
+
 (ert-deftest test-orgx-web-tasks-normalize-title-uses-org-keywords ()
   (let ((org-todo-keywords '((sequence "OPEN" "REVIEW" "|" "SHIPPED"))))
     (should (equal "Fix parser"
