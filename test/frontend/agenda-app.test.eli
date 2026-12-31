@@ -8,7 +8,7 @@
           shiftIsoDate
           spanStepDays
           viewUrl)
-  (import "./test-helper.eli" eq ok)
+  (import "webx:test-helper" eq ok)
 
   (defun makeFakeNode (tag)
     (let* ((textVal "")

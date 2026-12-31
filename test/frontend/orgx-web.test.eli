@@ -21,7 +21,7 @@
           formElements
           seedForm
           readFormValues)
-  (import "./test-helper.eli" eq notEq deepEq ok isNull)
+  (import "webx:test-helper" eq notEq deepEq ok isNull)
 
   (defun makeFakeElement (tag)
     (let* ((actualTag (or tag "div"))

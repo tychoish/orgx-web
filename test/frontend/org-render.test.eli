@@ -5,7 +5,7 @@
           buildCaptureHref
           renderDrawers
           resolveOrgLinkHref)
-  (import "./test-helper.eli" eq deepEq ok isNull)
+  (import "webx:test-helper" eq deepEq ok isNull)
 
   (defun makeFakeNode (tag)
     (let* ((attrs (js-object))
