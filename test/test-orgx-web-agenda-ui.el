@@ -80,7 +80,9 @@
                         :span "week" :startDate "2026-12-30" :query ""
                         :pending t :totalCount 0 :sections [] :warnings []))
            (todo-html (orgx-web-agenda-ui-page "/agenda" catalog todo-snap)))
-      (should (string-search "id=\"oa-date-steps\" class=\"oa-date-steps\" hidden=\"hidden\"" todo-html))
+      (should (string-match-p
+               "id=\"oa-date-steps\" class=\"oa-date-steps\" hidden\\(?:=\"hidden\"\\)?[ >]"
+               todo-html))
       (should (string-search "id=\"oa-loading-bar\"" todo-html)))))
 
 (ert-deftest test-orgx-web-agenda-ui-empty-state ()
