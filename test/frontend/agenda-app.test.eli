@@ -8,7 +8,7 @@
           shiftIsoDate
           spanStepDays
           viewUrl)
-  (import "webx:test-helper" eq ok)
+  (import "webx:test-helper" strictEq ok)
 
   (defun makeFakeNode (tag)
     (let* ((textVal "")
@@ -65,14 +65,14 @@
     (lambda ()
       (test "shiftIsoDate, spanStepDays, and viewUrl compute shareable state"
         (lambda ()
-          (eq (shiftIsoDate "2026-12-30" 1) "2026-12-31")
-          (eq (shiftIsoDate "2026-12-30" 7) "2027-01-06")
-          (eq (shiftIsoDate "2026-12-30" -1) "2026-12-29")
-          (eq (spanStepDays "day") 1)
-          (eq (spanStepDays "week") 7)
-          (eq (spanStepDays "fortnight") 14)
-          (eq (spanStepDays "month") 30)
-          (eq (viewUrl "/agenda" "dc" "week" "2026-12-30" "work")
+          (strictEq (shiftIsoDate "2026-12-30" 1) "2026-12-31")
+          (strictEq (shiftIsoDate "2026-12-30" 7) "2027-01-06")
+          (strictEq (shiftIsoDate "2026-12-30" -1) "2026-12-29")
+          (strictEq (spanStepDays "day") 1)
+          (strictEq (spanStepDays "week") 7)
+          (strictEq (spanStepDays "fortnight") 14)
+          (strictEq (spanStepDays "month") 30)
+          (strictEq (viewUrl "/agenda" "dc" "week" "2026-12-30" "work")
               "/agenda/v/dc?span=week&date=2026-12-30&q=work")))
 
       (test "itemMatches and filterSnapshotSections filter by quick chip, priority, file, and text"
@@ -97,15 +97,15 @@
                                        :isToday t
                                        :count 3
                                        :items items)))))
-            (eq (itemMatches (aref items 0) "todo" "ship" "A" "work.org") t)
-            (eq (itemMatches (aref items 0) "all" "" "B" "") false)
-            (eq (itemMatches (aref items 1) "all" "" "" "work.org") false)
-            (eq (get (filterSnapshotSections snap "scheduled" "" "" "") :totalCount) 1)
-            (eq (get (filterSnapshotSections snap "deadline" "" "" "") :totalCount) 1)
-            (eq (get (filterSnapshotSections snap "todo" "ops" "" "") :totalCount) 1)
-            (eq (get (filterSnapshotSections snap "all" "" "B" "") :totalCount) 1)
-            (eq (get (filterSnapshotSections snap "all" "" "" "home.org") :totalCount) 1)
-            (eq (get (filterSnapshotSections snap "all" "nonexistent" "" "") :totalCount) 0))))
+            (strictEq (itemMatches (aref items 0) "todo" "ship" "A" "work.org") t)
+            (strictEq (itemMatches (aref items 0) "all" "" "B" "") false)
+            (strictEq (itemMatches (aref items 1) "all" "" "" "work.org") false)
+            (strictEq (get (filterSnapshotSections snap "scheduled" "" "" "") :totalCount) 1)
+            (strictEq (get (filterSnapshotSections snap "deadline" "" "" "") :totalCount) 1)
+            (strictEq (get (filterSnapshotSections snap "todo" "ops" "" "") :totalCount) 1)
+            (strictEq (get (filterSnapshotSections snap "all" "" "B" "") :totalCount) 1)
+            (strictEq (get (filterSnapshotSections snap "all" "" "" "home.org") :totalCount) 1)
+            (strictEq (get (filterSnapshotSections snap "all" "nonexistent" "" "") :totalCount) 0))))
 
       (test "buildCommandItems includes views, filters, settings, and actions"
         (lambda ()
@@ -131,13 +131,13 @@
                             :setTheme noop
                             :setFont noop
                             :refresh noop))))
-            (eq (js-call items :some (lambda (i) (and (= (get i :kind) "view") (= (get i :key) "dc")))) t)
-            (eq (js-call items :some (lambda (i) (= (get i :kind) "filter"))) t)
-            (eq (js-call items :some (lambda (i) (and (= (get i :kind) "setting")
+            (strictEq (js-call items :some (lambda (i) (and (= (get i :kind) "view") (= (get i :key) "dc")))) t)
+            (strictEq (js-call items :some (lambda (i) (= (get i :kind) "filter"))) t)
+            (strictEq (js-call items :some (lambda (i) (and (= (get i :kind) "setting")
                                                       (js-call (get i :label) :includes "Show entry details")))) t)
-            (eq (js-call items :some (lambda (i) (and (= (get i :kind) "setting")
+            (strictEq (js-call items :some (lambda (i) (and (= (get i :kind) "setting")
                                                       (js-call (get i :label) :includes "Disable inline entry")))) t)
-            (eq (js-call items :some (lambda (i) (and (= (get i :kind) "action")
+            (strictEq (js-call items :some (lambda (i) (and (= (get i :kind) "action")
                                                       (js-call (get i :label) :includes "Refresh")))) t))))
 
       (test "renderStream right-aligns tags/capture icon and filters by file click"
@@ -159,7 +159,7 @@
                                :expandedInline (new globalThis.Set)))
                  (noop (lambda () nil)))
             (renderStream doc stream emptyState "/agenda" noop noop noop)
-            (eq (get (aref (get stream :children) 0) :className) "webx-empty-state")
+            (strictEq (get (aref (get stream :children) 0) :className) "webx-empty-state")
 
             (let* ((populated (js-call globalThis.Object :assign
                                 (js-object)
@@ -198,13 +198,13 @@
                      (right (aref topKids (- (js-length topKids) 1)))
                      (rightKids (get right :children)))
                 (ok (js-call (get sec :className) :includes "oa-section--today"))
-                (eq (get right :className) "oa-item-right")
-                (eq (get (aref rightKids 1) :className) "oa-capture-icon")
-                (eq (js-call rightKids :some (lambda (c) (= (get c :className) "oa-delete-icon"))) false)
+                (strictEq (get right :className) "oa-item-right")
+                (strictEq (get (aref rightKids 1) :className) "oa-capture-icon")
+                (strictEq (js-call rightKids :some (lambda (c) (= (get c :className) "oa-delete-icon"))) false)
                 (js-call (aref topKids 2) :emit "click")
-                (eq (get clicked :id) "x1")
+                (strictEq (get clicked :id) "x1")
                 (js-call (aref (get meta :children) 0) :emit "click")
-                (eq filteredFile "a.org"))
+                (strictEq filteredFile "a.org"))
 
               (let ((mutState (js-call globalThis.Object :assign
                                 (js-object)
@@ -220,4 +220,4 @@
                                         (lambda (c) (= (get c :className) "oa-delete-icon")))))
                   (ok delBtn)
                   (js-call delBtn :emit "click" (js-object :stopPropagation noop))
-                  (eq (get deleted :id) "x1"))))))))))
+                  (strictEq (get deleted :id) "x1"))))))))))

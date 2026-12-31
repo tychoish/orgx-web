@@ -21,7 +21,7 @@
           formElements
           seedForm
           readFormValues)
-  (import "webx:test-helper" eq notEq deepEq ok isNull)
+  (import "webx:test-helper" strictEq notEq deepEq ok isNull)
 
   (defun makeFakeElement (tag)
     (let* ((actualTag (or tag "div"))
@@ -92,15 +92,15 @@
   (test "initial state defaults to shell tab and all filter"
     (lambda ()
       (let ((st (initialState)))
-        (eq (get st :tab) "shell")
-        (eq (get st :filter) "all")
-        (eq (get st :template) "task"))))
+        (strictEq (get st :tab) "shell")
+        (strictEq (get st :filter) "all")
+        (strictEq (get st :template) "task"))))
 
   (test "formats target pill with basename, headline, and template"
     (lambda ()
-      (eq (formatTargetPill "/home/u/agentic.org" "Tasks" "task")
+      (strictEq (formatTargetPill "/home/u/agentic.org" "Tasks" "task")
           "agentic.org:Tasks [task]")
-      (eq (formatTargetPill "" "" "note") "none [note]")))
+      (strictEq (formatTargetPill "" "" "note") "none [note]")))
 
   (test "filters nested task tree preserving matching ancestors"
     (lambda ()
@@ -120,16 +120,16 @@
                                     :title "Ship release" :todo "DONE"
                                     :tags (js-array "ops") :body ""
                                     :sessionCaptured false :children (js-array)))))))
-        (eq (nodeMatches (aref (get (aref tree 0) :children) 0) "TODO" "tests") t)
-        (eq (nodeMatches (aref (get (aref tree 0) :children) 1) "TODO" "") false)
+        (strictEq (nodeMatches (aref (get (aref tree 0) :children) 0) "TODO" "tests") t)
+        (strictEq (nodeMatches (aref (get (aref tree 0) :children) 1) "TODO" "") false)
         (let ((captured (filterTree tree "captured" "")))
-          (eq (js-length captured) 1)
-          (eq (js-length (get (aref captured 0) :children)) 1)
-          (eq (get (aref (get (aref captured 0) :children) 0) :title) "Write tests")))))
+          (strictEq (js-length captured) 1)
+          (strictEq (js-length (get (aref captured 0) :children)) 1)
+          (strictEq (get (aref (get (aref captured 0) :children) 0) :title) "Write tests")))))
 
   (test "validates and builds form payloads"
     (lambda ()
-      (eq (get (buildFormPayload (js-object :title "   ") "s1") :error) "Title is required.")
+      (strictEq (get (buildFormPayload (js-object :title "   ") "s1") :error) "Title is required.")
       (let ((payload (buildFormPayload
                        (js-object
                          :title "  Fix bug "
@@ -168,25 +168,25 @@
         (put bodyEl :value "keep me")
 
         (let ((els (formElements doc)))
-          (eq (get els :titleEl) titleEl)
-          (eq (get els :bodyEl) bodyEl))
+          (strictEq (get els :titleEl) titleEl)
+          (strictEq (get els :bodyEl) bodyEl))
 
         (seedForm doc (js-object :title "New title"))
-        (eq (get titleEl :value) "New title")
-        (eq (get tplEl :value) "note")
-        (eq (get fileEl :value) "/tmp/keep.org")
-        (eq (get hlEl :value) "Existing")
-        (eq (get bodyEl :value) "keep me")
+        (strictEq (get titleEl :value) "New title")
+        (strictEq (get tplEl :value) "note")
+        (strictEq (get fileEl :value) "/tmp/keep.org")
+        (strictEq (get hlEl :value) "Existing")
+        (strictEq (get bodyEl :value) "keep me")
         (notEq (get bodyEl :value) "undefined")
 
         (seedForm doc (js-object :body "" :headline ""))
-        (eq (get bodyEl :value) "")
-        (eq (get hlEl :value) "")
+        (strictEq (get bodyEl :value) "")
+        (strictEq (get hlEl :value) "")
 
         (let ((vals (readFormValues doc)))
-          (eq (get vals :title) "New title")
-          (eq (get vals :file) "/tmp/keep.org")
-          (eq (get vals :body) "")))))
+          (strictEq (get vals :title) "New title")
+          (strictEq (get vals :file) "/tmp/keep.org")
+          (strictEq (get vals :body) "")))))
 
   (test "submitCaptureForm handles 403/400 errors and resets form on success"
     (async ()
@@ -221,15 +221,15 @@
 
         (submitCaptureForm doc "/capture" state failingHttp submitBtn statusEl mobile
                            (lambda () (setq refreshed (1+ refreshed))))
-        (eq (get submitBtn :disabled) t)
+        (strictEq (get submitBtn :disabled) t)
         (await (js-call globalThis.Promise :resolve))
         (await (js-call globalThis.Promise :resolve))
-        (eq (get submitBtn :disabled) false)
-        (eq (get statusEl :textContent) "Path is outside allowed Org roots")
+        (strictEq (get submitBtn :disabled) false)
+        (strictEq (get statusEl :textContent) "Path is outside allowed Org roots")
         (deepEq activations (js-array))
-        (eq (get titleEl :value) "Bad item")
-        (eq (get bodyEl :value) "Keep body on failure")
-        (eq refreshed 0)
+        (strictEq (get titleEl :value) "Bad item")
+        (strictEq (get bodyEl :value) "Keep body on failure")
+        (strictEq refreshed 0)
 
         (let* ((resolvePost nil)
                (pendingHttp (js-object
@@ -238,15 +238,15 @@
                                                (lambda (resolve) (setq resolvePost resolve)))))))
           (submitCaptureForm doc "/capture" state pendingHttp submitBtn statusEl mobile
                              (lambda () (setq refreshed (1+ refreshed))))
-          (eq (get submitBtn :disabled) t)
+          (strictEq (get submitBtn :disabled) t)
           (funcall resolvePost (js-object :message "Captured."))
           (await (js-call globalThis.Promise :resolve))
           (await (js-call globalThis.Promise :resolve))
-          (eq (get submitBtn :disabled) false)
-          (eq (get statusEl :textContent) "Captured.")
-          (eq (get titleEl :value) "")
-          (eq (get bodyEl :value) "")
-          (eq refreshed 1)
+          (strictEq (get submitBtn :disabled) false)
+          (strictEq (get statusEl :textContent) "Captured.")
+          (strictEq (get titleEl :value) "")
+          (strictEq (get bodyEl :value) "")
+          (strictEq refreshed 1)
           (deepEq activations (js-array "shell"))))))
 
   (test "setActiveSession unsubscribes previous and subscribes next"
@@ -259,7 +259,7 @@
                          :subscribe (lambda (topic) (js-call calls :push (js-array "sub" topic)))
                          :unsubscribe (lambda (topic) (js-call calls :push (js-array "unsub" topic))))))
         (setActiveSession "s1" state shellState wsClient)
-        (eq (get state :session) "s1")
+        (strictEq (get state :session) "s1")
         (deepEq calls (js-array (js-array "setSession" "s1") (js-array "sub" "shell:s1")))
 
         (put calls :length 0)
@@ -267,7 +267,7 @@
         (deepEq calls (js-array))
 
         (setActiveSession "s2" state shellState wsClient)
-        (eq (get state :session) "s2")
+        (strictEq (get state :session) "s2")
         (deepEq calls
                 (js-array
                   (js-array "unsub" "shell:s1")
@@ -282,22 +282,22 @@
         (put state :template "note")
 
         (applySessionMeta state (js-object :id "s1"))
-        (eq (get state :file) "/tmp/orig.org")
-        (eq (get state :headline) "Inbox")
-        (eq (get state :template) "note")
+        (strictEq (get state :file) "/tmp/orig.org")
+        (strictEq (get state :headline) "Inbox")
+        (strictEq (get state :template) "note")
 
         (applySessionMeta state
           (js-object :id "s2"
                      :meta (js-object :file "/tmp/m.org" :headline "" :template "task")))
-        (eq (get state :file) "/tmp/m.org")
-        (eq (get state :headline) "")
-        (eq (get state :template) "task")
+        (strictEq (get state :file) "/tmp/m.org")
+        (strictEq (get state :headline) "")
+        (strictEq (get state :template) "task")
 
         (applySessionMeta state
           (js-object :id "s3" :file "/tmp/top.org" :headline "Tasks" :template "idea"))
-        (eq (get state :file) "/tmp/top.org")
-        (eq (get state :headline) "Tasks")
-        (eq (get state :template) "idea"))))
+        (strictEq (get state :file) "/tmp/top.org")
+        (strictEq (get state :headline) "Tasks")
+        (strictEq (get state :template) "idea"))))
 
   (test "handleWsEvent filters output by session, handles switch, and ignores control frames"
     (lambda ()
@@ -342,18 +342,18 @@
         (handleWsEvent "{bad" ctx)
         (handleWsEvent (js-call globalThis.JSON :stringify
                                 (js-object :type "subscribed" :topic "tasks")) ctx)
-        (eq (js-length appended) 0)
+        (strictEq (js-length appended) 0)
 
         ;; Other session output filtered out
         (handleWsEvent (js-call globalThis.JSON :stringify
                                 (js-object :type "shell:output" :session "s2" :text "nope")) ctx)
-        (eq (js-length appended) 0)
+        (strictEq (js-length appended) 0)
 
         ;; Matching session output rendered
         (handleWsEvent (js-call globalThis.JSON :stringify
                                 (js-object :type "shell:output" :session "s1" :text "ok")) ctx)
-        (eq (js-length appended) 1)
-        (eq (js-length rendered) 1)
+        (strictEq (js-length appended) 1)
+        (strictEq (js-length rendered) 1)
 
         ;; Switch replaces transcript and reads session.meta
         (handleWsEvent
@@ -365,15 +365,15 @@
                                 :meta (js-object :file "/tmp/b.org" :headline "Work" :template "note"))
                      :transcript (js-array (js-object :kind "output" :text "hello"))))
           ctx)
-        (eq (get state :session) "s2")
-        (eq (get state :file) "/tmp/b.org")
-        (eq (get state :headline) "Work")
-        (eq (get state :template) "note")
-        (eq cleared 1)
+        (strictEq (get state :session) "s2")
+        (strictEq (get state :file) "/tmp/b.org")
+        (strictEq (get state :headline) "Work")
+        (strictEq (get state :template) "note")
+        (strictEq cleared 1)
         (deepEq replaced (js-array (js-object :kind "output" :text "hello")))
-        (eq (js-length rendered) 2)
-        (eq refreshed 1)
-        (eq pills 1)
+        (strictEq (js-length rendered) 2)
+        (strictEq refreshed 1)
+        (strictEq pills 1)
         (ok (js-call wsCalls :some (lambda (c) (and (= (aref c 0) "unsub") (= (aref c 1) "shell:s1")))))
         (ok (js-call wsCalls :some (lambda (c) (and (= (aref c 0) "sub") (= (aref c 1) "shell:s2")))))
 
@@ -388,11 +388,11 @@
                                    :id "s3"
                                    :meta (js-object :file "/tmp/c.org" :headline "Log" :template "task")))))
           ctx)
-        (eq (get state :session) "s3")
-        (eq (get state :file) "/tmp/c.org")
-        (eq cleared 2)
-        (eq refreshed 2)
-        (eq sessionsRendered 1))))
+        (strictEq (get state :session) "s3")
+        (strictEq (get state :file) "/tmp/c.org")
+        (strictEq cleared 2)
+        (strictEq refreshed 2)
+        (strictEq sessionsRendered 1))))
 
   (test "renderRecent hides when empty and triggers delete callback"
     (lambda ()
@@ -404,8 +404,8 @@
              (deleted nil))
         (renderRecent doc panel summary list state
                       (lambda (rec idx) (setq deleted (js-array rec idx))))
-        (eq (js-call panel :getAttribute "hidden") "hidden")
-        (eq (js-length (get list :children)) 0)
+        (strictEq (js-call panel :getAttribute "hidden") "hidden")
+        (strictEq (js-length (get list :children)) 0)
 
         (put state :recent (js-array
                              (js-object
@@ -414,12 +414,12 @@
         (renderRecent doc panel summary list state
                       (lambda (rec idx) (setq deleted (js-array rec idx))))
         (isNull (js-call panel :getAttribute "hidden"))
-        (eq (get summary :textContent) "Recent captures (1)")
-        (eq (js-length (get list :children)) 1)
+        (strictEq (get summary :textContent) "Recent captures (1)")
+        (strictEq (js-length (get list :children)) 1)
         (let ((delBtn (aref (get (aref (get list :children) 0) :children) 1)))
           (js-call delBtn :click)
-          (eq (aref deleted 1) 0)
-          (eq (get (aref deleted 0) :title) "Milk")))))
+          (strictEq (aref deleted 1) 0)
+          (strictEq (get (aref deleted 0) :title) "Milk")))))
 
   (test "renderCompletions clears completions when a chip is clicked"
     (lambda ()
@@ -427,11 +427,11 @@
             (inputEl (makeFakeElement "input"))
             (doc (makeFakeDoc)))
         (renderCompletions doc completionsEl inputEl (js-array "/target " "/template "))
-        (eq (js-length (get completionsEl :children)) 2)
+        (strictEq (js-length (get completionsEl :children)) 2)
         (js-call (aref (get completionsEl :children) 0) :click)
-        (eq (get inputEl :value) "/target ")
-        (eq (get completionsEl :textContent) "")
-        (eq (get inputEl :focused) t))))
+        (strictEq (get inputEl :value) "/target ")
+        (strictEq (get completionsEl :textContent) "")
+        (strictEq (get inputEl :focused) t))))
 
   (test "renderTaskExplorer shows toggle for body leaves, updates aria-label, and auto-expands on filter"
     (lambda ()
@@ -472,15 +472,15 @@
         (let* ((rootNode (aref (get (aref (get container :children) 0) :children) 1))
                (rootToggle (aref (get (aref (get rootNode :children) 0) :children) 0))
                (childBox (aref (get rootNode :children) 1)))
-          (eq (get rootToggle :textContent) "▾")
-          (eq (js-call rootToggle :getAttribute "aria-label") "Collapse")
-          (eq (get childBox :hidden) false)
+          (strictEq (get rootToggle :textContent) "▾")
+          (strictEq (js-call rootToggle :getAttribute "aria-label") "Collapse")
+          (strictEq (get childBox :hidden) false)
 
           ;; Clicking toggle updates aria-label and glyph
           (js-call rootToggle :click)
-          (eq (get rootToggle :textContent) "▸")
-          (eq (js-call rootToggle :getAttribute "aria-label") "Expand")
-          (eq (get childBox :hidden) t))
+          (strictEq (get rootToggle :textContent) "▸")
+          (strictEq (js-call rootToggle :getAttribute "aria-label") "Expand")
+          (strictEq (get childBox :hidden) t))
 
         ;; Unfiltered view: leaf with body gets arrow; empty leaf gets dot and disabled
         (renderTaskExplorer doc container snapshot "all" "" collapsedStore (js-object :el customEl))
@@ -491,18 +491,18 @@
                  (bodyToggle (aref (get (aref (get leafWithBody :children) 0) :children) 0))
                  (emptyLeaf (aref (get (aref (get rootNode2 :children) 1) :children) 1))
                  (emptyToggle (aref (get (aref (get emptyLeaf :children) 0) :children) 0)))
-            (eq (get bodyToggle :textContent) "▸")
-            (eq (get bodyToggle :disabled) false)
+            (strictEq (get bodyToggle :textContent) "▸")
+            (strictEq (get bodyToggle :disabled) false)
             (js-call bodyToggle :click)
-            (eq (get bodyToggle :textContent) "▾")
-            (eq (js-call bodyToggle :getAttribute "aria-label") "Collapse")
-            (eq (get emptyToggle :textContent) "·")
-            (eq (get emptyToggle :disabled) t))))))
+            (strictEq (get bodyToggle :textContent) "▾")
+            (strictEq (js-call bodyToggle :getAttribute "aria-label") "Collapse")
+            (strictEq (get emptyToggle :textContent) "·")
+            (strictEq (get emptyToggle :disabled) t))))))
 
   (test "appendOrgTextWithLinks renders safe Org, Denote, internal links, and inline tags without XSS"
     (lambda ()
-      (eq (resolveOrgLinkHref "https://example.com" "") "https://example.com")
-      (eq (resolveOrgLinkHref "denote:20261226T100000::#anchor" "/denote")
+      (strictEq (resolveOrgLinkHref "https://example.com" "") "https://example.com")
+      (strictEq (resolveOrgLinkHref "denote:20261226T100000::#anchor" "/denote")
           "/denote/n/20261226T100000#anchor")
       (isNull (resolveOrgLinkHref "denote:20261226T100000" ""))
       (isNull (resolveOrgLinkHref "javascript:alert(1)" "/denote"))
@@ -519,24 +519,24 @@
               (fileSpan (js-call (get box :children) :find (lambda (c) (= (get c :className) "ox-link-file"))))
               (internalSpan (js-call (get box :children) :find (lambda (c) (= (get c :className) "ox-link-internal"))))
               (tagGroup (js-call (get box :children) :find (lambda (c) (= (get c :className) "ox-tag-group")))))
-          (eq (js-length links) 2)
-          (eq (get (aref links 0) :href) "/denote/n/20261226T100000")
-          (eq (get (aref links 0) :textContent) "Root")
-          (eq (js-call (aref links 0) :getAttribute "title") "Open in Denote: 20261226T100000")
-          (eq (get (aref links 1) :href) "https://example.com/a")
-          (eq (js-call (aref links 1) :getAttribute "target") "_blank")
-          (eq (get fileSpan :textContent) "a.org")
-          (eq (get internalSpan :textContent) "Task")
-          (eq (js-call internalSpan :getAttribute "title") "Org link: id:abc-1")
+          (strictEq (js-length links) 2)
+          (strictEq (get (aref links 0) :href) "/denote/n/20261226T100000")
+          (strictEq (get (aref links 0) :textContent) "Root")
+          (strictEq (js-call (aref links 0) :getAttribute "title") "Open in Denote: 20261226T100000")
+          (strictEq (get (aref links 1) :href) "https://example.com/a")
+          (strictEq (js-call (aref links 1) :getAttribute "target") "_blank")
+          (strictEq (get fileSpan :textContent) "a.org")
+          (strictEq (get internalSpan :textContent) "Task")
+          (strictEq (js-call internalSpan :getAttribute "title") "Org link: id:abc-1")
           (ok tagGroup)
           (deepEq (js-call (get tagGroup :children) :map (lambda (c) (get c :textContent)))
                   (js-array ":work:" ":emacs:"))
-          (eq (js-call (get box :children) :some (lambda (c) (= (get c :tagName) "SCRIPT"))) false))
+          (strictEq (js-call (get box :children) :some (lambda (c) (= (get c :tagName) "SCRIPT"))) false))
 
         ;; When denote-web is unavailable, denote: links render as unresolved spans with tooltip.
         (let ((box2 (makeFakeElement "div")))
           (appendOrgTextWithLinks doc box2 "Ref [[denote:20261226T100000][Root]]" "")
-          (eq (js-length (js-call (get box2 :children) :filter (lambda (c) (= (get c :tagName) "A")))) 0)
+          (strictEq (js-length (js-call (get box2 :children) :filter (lambda (c) (= (get c :tagName) "A")))) 0)
           (let ((unresolved (js-call (get box2 :children) :find
                                      (lambda (c) (= (get c :className) "ox-link-denote ox-link-unresolved")))))
             (ok unresolved)
@@ -556,10 +556,10 @@
                                              :tags (js-array) :body "" :children (js-array)))))))
         (let ((visible (filterTree tree "all" "" t))
               (withDone (filterTree tree "all" "" false)))
-          (eq (js-length visible) 1)
+          (strictEq (js-length visible) 1)
           (deepEq (js-call (get (aref visible 0) :children) :map (lambda (c) (get c :title)))
                   (js-array "Open task"))
-          (eq (js-length (get (aref withDone 0) :children)) 3)))))
+          (strictEq (js-length (get (aref withDone 0) :children)) 3)))))
 
   (test "renderTaskExplorer sets data-level, omits stars, and uses target icon button"
     (lambda ()
@@ -584,11 +584,11 @@
                (rowKids (get (aref (get rootNode :children) 0) :children))
                (targetBtn (js-call rowKids :find (lambda (c) (= (get c :className) "ox-target-btn"))))
                (childNode (aref (get (aref (get rootNode :children) 1) :children) 0)))
-          (eq (js-call rootNode :getAttribute "data-level") "1")
-          (eq (js-call rowKids :some (lambda (c) (= (get c :className) "ox-node-stars"))) false)
-          (eq (get targetBtn :textContent) "◎")
-          (eq (js-call targetBtn :getAttribute "aria-label") "Set as capture target")
-          (eq (js-call childNode :getAttribute "data-level") "2")))))
+          (strictEq (js-call rootNode :getAttribute "data-level") "1")
+          (strictEq (js-call rowKids :some (lambda (c) (= (get c :className) "ox-node-stars"))) false)
+          (strictEq (get targetBtn :textContent) "◎")
+          (strictEq (js-call targetBtn :getAttribute "aria-label") "Set as capture target")
+          (strictEq (js-call childNode :getAttribute "data-level") "2")))))
 
   (test "buildCommanderItems includes shells, templates, commands, and flattened targets"
     (lambda ()
@@ -622,15 +622,15 @@
         (let* ((items (buildCommanderItems state))
                (undo (js-call items :find (lambda (i) (= (get i :id) "cmd:undo"))))
                (targets (js-call items :filter (lambda (i) (= (get i :kind) "target")))))
-          (eq (js-call items :some (lambda (i) (and (= (get i :kind) "shell")
+          (strictEq (js-call items :some (lambda (i) (and (= (get i :kind) "shell")
                                                     (= (get i :sessionId) "s1")
                                                     (= (get i :meta) "active")))) t)
-          (eq (js-call items :some (lambda (i) (and (= (get i :kind) "action")
+          (strictEq (js-call items :some (lambda (i) (and (= (get i :kind) "action")
                                                     (= (get i :command) "/new")))) t)
-          (eq (js-call items :some (lambda (i) (and (= (get i :kind) "template")
+          (strictEq (js-call items :some (lambda (i) (and (= (get i :kind) "template")
                                                     (= (get i :command) "/template note")))) t)
           (ok (js-call (get undo :preview) :includes "Last captured item"))
-          (eq (js-call items :some (lambda (i) (or (= (get i :command) "/escape")
+          (strictEq (js-call items :some (lambda (i) (or (= (get i :command) "/escape")
                                                    (= (get i :command) "/capture")))) false)
           (deepEq (js-call targets :map (lambda (t0) (get t0 :label)))
                   (js-array "inbox.org:Inbox" "inbox.org:Inbox/Subtask")))))))
