@@ -1,8 +1,0 @@
-{
-  "name": "orgx-web-frontend",
-  "private": true,
-  "type": "module",
-  "scripts": {
-    "test": "node --test test/frontend/*.test.mjs"
-  }
-}

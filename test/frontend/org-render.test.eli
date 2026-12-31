@@ -1,0 +1,111 @@
+(module orgx.test.orgRender
+  (import "node:test" describe test)
+  (import "../../assets/dist/org-render.mjs"
+          appendOrgTextWithLinks
+          buildCaptureHref
+          renderDrawers
+          resolveOrgLinkHref)
+  (import "./test-helper.eli" eq deepEq ok isNull)
+
+  (defun makeFakeNode (tag)
+    (let* ((attrs (js-object))
+           (node (js-object
+                   :tagName tag
+                   :className ""
+                   :textContent ""
+                   :href ""
+                   :attrs attrs
+                   :children (js-array))))
+      (put node :setAttribute
+           (lambda (k v)
+             (put attrs k (globalThis.String v))))
+      (put node :appendChild
+           (lambda (child)
+             (js-call (get node :children) :push child)
+             child))
+      node))
+
+  (defun makeDoc ()
+    (js-object
+      :createElement (lambda (tag) (makeFakeNode tag))
+      :createTextNode (lambda (text) (js-object :nodeType 3 :textContent text))))
+
+  (describe "orgx.orgRender"
+    (lambda ()
+      (test "resolveOrgLinkHref rejects unsafe schemes and handles denote links"
+        (lambda ()
+          (isNull (resolveOrgLinkHref "javascript:alert(1)" "/denote"))
+          (isNull (resolveOrgLinkHref "JAVASCRIPT:alert(1)" "/denote"))
+          (isNull (resolveOrgLinkHref "data:text/html,hi" "/denote"))
+          (isNull (resolveOrgLinkHref "vbscript:msgbox" "/denote"))
+          (eq (resolveOrgLinkHref "https://example.com" "/denote") "https://example.com")
+          (eq (resolveOrgLinkHref "denote:20261229T131558::#sec" "/denote/")
+              "/denote/n/20261229T131558#sec")
+          (isNull (resolveOrgLinkHref "denote:20261229T131558" ""))))
+
+      (test "buildCaptureHref builds encoded capture link"
+        (lambda ()
+          (eq (buildCaptureHref "/capture/" "/tmp/a b.org" "Inbox/Sub")
+              "/capture/?file=%2Ftmp%2Fa%20b.org&headline=Inbox%2FSub")
+          (isNull (buildCaptureHref "" "/tmp/a.org" ""))))
+
+      (test "appendOrgTextWithLinks renders denote, file, and tag clusters"
+        (lambda ()
+          (let* ((doc (makeDoc))
+                 (wrap (js-call doc :createElement "div")))
+            (appendOrgTextWithLinks
+              doc
+              wrap
+              "See [[denote:123][Spec]] and [[file:/tmp/a.org][File]] :work:urgent:"
+              "/denote"
+              "/capture")
+            (let ((links (js-call (get wrap :children) :filter
+                                  (lambda (n) (= (get n :tagName) "a"))))
+                  (tagGroup (js-call (get wrap :children) :find
+                                     (lambda (n) (= (get n :className) "ox-tag-group")))))
+              (eq (js-length links) 2)
+              (eq (get (aref links 0) :href) "/denote/n/123")
+              (ok (js-call (get (aref links 0) :className) :includes "ox-link-denote"))
+              (eq (get (aref links 1) :href) "/capture/?file=%2Ftmp%2Fa.org")
+              (deepEq (js-call (get tagGroup :children) :map (lambda (c) (get c :textContent)))
+                      (js-array ":work:" ":urgent:"))))))
+
+      (test "appendOrgTextWithLinks handles bracketed series IDs and ZWSP in denote links"
+        (lambda ()
+          (let* ((doc (makeDoc))
+                 (wrap (js-call doc :createElement "div")))
+            (appendOrgTextWithLinks
+              doc
+              wrap
+              "modex: [[denote:20261222T223315][Declarative managed minor mode macro [7a8i]\u200b]] and [[denote:1][Alpha [3b]]]!"
+              "/denote"
+              "/capture")
+            (let ((links (js-call (get wrap :children) :filter
+                                  (lambda (n) (= (get n :tagName) "a")))))
+              (eq (js-length links) 2)
+              (eq (get (aref links 0) :href) "/denote/n/20261222T223315")
+              (eq (get (aref links 0) :textContent) "Declarative managed minor mode macro [7a8i]\u200b")
+              (eq (get (aref links 1) :href) "/denote/n/1")
+              (eq (get (aref links 1) :textContent) "Alpha [3b]")))))
+
+      (test "renderDrawers renders properties and text drawers"
+        (lambda ()
+          (let* ((doc (makeDoc))
+                 (node (js-object
+                         :drawers (js-array
+                                    (js-object
+                                      :name "PROPERTIES"
+                                      :properties (js-array
+                                                    (js-object :key "REF" :value "[[denote:42][Plan]]"))
+                                      :text "")
+                                    (js-object
+                                      :name "LOGBOOK"
+                                      :properties (js-array)
+                                      :text "Checked https://example.com"))))
+                 (out (renderDrawers doc nil node "/denote" "/capture")))
+            (eq (js-length (get out :children)) 2)
+            (let ((dl (aref (get (aref (get out :children) 0) :children) 1))
+                  (pre (aref (get (aref (get out :children) 1) :children) 1)))
+              (eq (get (aref (get dl :children) 0) :textContent) "REF")
+              (eq (get (aref (get (aref (get dl :children) 1) :children) 0) :href) "/denote/n/42")
+              (eq (get (aref (get pre :children) 1) :href) "https://example.com"))))))))

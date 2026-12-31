@@ -1,0 +1,636 @@
+(module orgx.test.orgxWeb
+  (import "node:test" test)
+  (import "../../assets/dist/capture-app.mjs"
+          initialState
+          formatTargetPill
+          applySessionMeta
+          setActiveSession
+          renderRecent
+          renderCompletions
+          handleWsEvent
+          submitCaptureForm
+          buildCommanderItems)
+  (import "../../assets/dist/tasks.mjs"
+          nodeMatches
+          filterTree
+          renderTaskExplorer
+          appendOrgTextWithLinks
+          resolveOrgLinkHref)
+  (import "../../assets/dist/form.mjs"
+          buildFormPayload
+          formElements
+          seedForm
+          readFormValues)
+  (import "./test-helper.eli" eq notEq deepEq ok isNull)
+
+  (defun makeFakeElement (tag)
+    (let* ((actualTag (or tag "div"))
+           (attrs (new globalThis.Map))
+           (listeners (new globalThis.Map))
+           (styleMap (new globalThis.Map))
+           (textVal "")
+           (el (js-object
+                 :tagName (js-call actualTag :toUpperCase)
+                 :className ""
+                 :value ""
+                 :type ""
+                 :hidden false
+                 :disabled false
+                 :scrollTop 0
+                 :scrollHeight 0
+                 :focused false
+                 :children (js-array)
+                 :style (js-object
+                          :setProperty (lambda (k v) (js-call styleMap :set k v))
+                          :getPropertyValue (lambda (k) (or (js-call styleMap :get k) ""))))))
+      (js-call globalThis.Object :defineProperty el "textContent"
+               (js-object
+                 :enumerable t
+                 :get (lambda () textVal)
+                 :set (lambda (v)
+                        (setq textVal (if (js* "v == null") "" (globalThis.String v)))
+                        (when (= textVal "")
+                          (put (get el :children) :length 0)))))
+      (put el :setAttribute
+           (lambda (k v)
+             (js-call attrs :set k (globalThis.String v))))
+      (put el :getAttribute
+           (lambda (k)
+             (let ((val (js-call attrs :get k)))
+               (if (js* "val == null") nil val))))
+      (put el :removeAttribute
+           (lambda (k)
+             (js-call attrs :delete k)))
+      (put el :appendChild
+           (lambda (child)
+             (js-call (get el :children) :push child)
+             child))
+      (put el :addEventListener
+           (lambda (type fn)
+             (unless (js-call listeners :has type)
+               (js-call listeners :set type (js-array)))
+             (js-call (js-call listeners :get type) :push fn)))
+      (put el :click
+           (lambda ()
+             (let ((fns (or (js-call listeners :get "click") (js-array))))
+               (js-call fns :forEach (lambda (fn) (funcall fn (js-object)))))))
+      (put el :focus
+           (lambda ()
+             (put el :focused t)))
+      el))
+
+  (defun makeFakeDoc (idMap)
+    (let ((map (or idMap (js-object))))
+      (js-object
+        :getElementById (lambda (id)
+                          (let ((val (get map id)))
+                            (if (js* "val == null") nil val)))
+        :createElement (lambda (tag) (makeFakeElement tag))
+        :createTextNode (lambda (text)
+                          (js-object :nodeType 3 :textContent (globalThis.String text))))))
+
+  (test "initial state defaults to shell tab and all filter"
+    (lambda ()
+      (let ((st (initialState)))
+        (eq (get st :tab) "shell")
+        (eq (get st :filter) "all")
+        (eq (get st :template) "task"))))
+
+  (test "formats target pill with basename, headline, and template"
+    (lambda ()
+      (eq (formatTargetPill "/home/u/agentic.org" "Tasks" "task")
+          "agentic.org:Tasks [task]")
+      (eq (formatTargetPill "" "" "note") "none [note]")))
+
+  (test "filters nested task tree preserving matching ancestors"
+    (lambda ()
+      (let ((tree (js-array
+                    (js-object
+                      :title "Projects"
+                      :todo ""
+                      :tags (js-array)
+                      :body ""
+                      :sessionCaptured false
+                      :children (js-array
+                                  (js-object
+                                    :title "Write tests" :todo "TODO"
+                                    :tags (js-array "dev") :body ""
+                                    :sessionCaptured t :children (js-array))
+                                  (js-object
+                                    :title "Ship release" :todo "DONE"
+                                    :tags (js-array "ops") :body ""
+                                    :sessionCaptured false :children (js-array)))))))
+        (eq (nodeMatches (aref (get (aref tree 0) :children) 0) "TODO" "tests") t)
+        (eq (nodeMatches (aref (get (aref tree 0) :children) 1) "TODO" "") false)
+        (let ((captured (filterTree tree "captured" "")))
+          (eq (js-length captured) 1)
+          (eq (js-length (get (aref captured 0) :children)) 1)
+          (eq (get (aref (get (aref captured 0) :children) 0) :title) "Write tests")))))
+
+  (test "validates and builds form payloads"
+    (lambda ()
+      (eq (get (buildFormPayload (js-object :title "   ") "s1") :error) "Title is required.")
+      (let ((payload (buildFormPayload
+                       (js-object
+                         :title "  Fix bug "
+                         :template "task"
+                         :file " /tmp/a.org "
+                         :headline " Tasks "
+                         :body "details")
+                       "orgx-1")))
+        (deepEq payload
+                (js-object
+                  :session "orgx-1"
+                  :title "Fix bug"
+                  :template "task"
+                  :file "/tmp/a.org"
+                  :headline "Tasks"
+                  :body "details")))))
+
+  (test "seedForm ignores undefined values and reuses formElements"
+    (lambda ()
+      (let* ((titleEl (makeFakeElement "input"))
+             (tplEl (makeFakeElement "select"))
+             (fileEl (makeFakeElement "input"))
+             (hlEl (makeFakeElement "input"))
+             (bodyEl (makeFakeElement "textarea"))
+             (doc (makeFakeDoc
+                    (js-object
+                      "ox-form-title" titleEl
+                      "ox-form-template" tplEl
+                      "ox-form-file" fileEl
+                      "ox-form-headline" hlEl
+                      "ox-form-body" bodyEl))))
+        (put titleEl :value "Old title")
+        (put tplEl :value "note")
+        (put fileEl :value "/tmp/keep.org")
+        (put hlEl :value "Existing")
+        (put bodyEl :value "keep me")
+
+        (let ((els (formElements doc)))
+          (eq (get els :titleEl) titleEl)
+          (eq (get els :bodyEl) bodyEl))
+
+        (seedForm doc (js-object :title "New title"))
+        (eq (get titleEl :value) "New title")
+        (eq (get tplEl :value) "note")
+        (eq (get fileEl :value) "/tmp/keep.org")
+        (eq (get hlEl :value) "Existing")
+        (eq (get bodyEl :value) "keep me")
+        (notEq (get bodyEl :value) "undefined")
+
+        (seedForm doc (js-object :body "" :headline ""))
+        (eq (get bodyEl :value) "")
+        (eq (get hlEl :value) "")
+
+        (let ((vals (readFormValues doc)))
+          (eq (get vals :title) "New title")
+          (eq (get vals :file) "/tmp/keep.org")
+          (eq (get vals :body) "")))))
+
+  (test "submitCaptureForm handles 403/400 errors and resets form on success"
+    (async ()
+      (let* ((titleEl (makeFakeElement "input"))
+             (tplEl (makeFakeElement "select"))
+             (fileEl (makeFakeElement "input"))
+             (hlEl (makeFakeElement "input"))
+             (bodyEl (makeFakeElement "textarea"))
+             (submitBtn (makeFakeElement "button"))
+             (statusEl (makeFakeElement "div"))
+             (doc (makeFakeDoc
+                    (js-object
+                      "ox-form-title" titleEl
+                      "ox-form-template" tplEl
+                      "ox-form-file" fileEl
+                      "ox-form-headline" hlEl
+                      "ox-form-body" bodyEl)))
+             (state (initialState))
+             (activations (js-array))
+             (refreshed 0)
+             (mobile (js-object
+                       :activate (lambda (tab) (js-call activations :push tab))))
+             (failingHttp (js-object
+                            :postJson (lambda ()
+                                        (js-call globalThis.Promise :reject
+                                                 (new globalThis.Error "Path is outside allowed Org roots"))))))
+        (put state :session "orgx-1")
+        (put titleEl :value "Bad item")
+        (put bodyEl :value "Keep body on failure")
+        (put tplEl :value "task")
+        (put fileEl :value "/tmp/outside.org")
+
+        (submitCaptureForm doc "/capture" state failingHttp submitBtn statusEl mobile
+                           (lambda () (setq refreshed (1+ refreshed))))
+        (eq (get submitBtn :disabled) t)
+        (await (js-call globalThis.Promise :resolve))
+        (await (js-call globalThis.Promise :resolve))
+        (eq (get submitBtn :disabled) false)
+        (eq (get statusEl :textContent) "Path is outside allowed Org roots")
+        (deepEq activations (js-array))
+        (eq (get titleEl :value) "Bad item")
+        (eq (get bodyEl :value) "Keep body on failure")
+        (eq refreshed 0)
+
+        (let* ((resolvePost nil)
+               (pendingHttp (js-object
+                              :postJson (lambda ()
+                                          (new globalThis.Promise
+                                               (lambda (resolve) (setq resolvePost resolve)))))))
+          (submitCaptureForm doc "/capture" state pendingHttp submitBtn statusEl mobile
+                             (lambda () (setq refreshed (1+ refreshed))))
+          (eq (get submitBtn :disabled) t)
+          (funcall resolvePost (js-object :message "Captured."))
+          (await (js-call globalThis.Promise :resolve))
+          (await (js-call globalThis.Promise :resolve))
+          (eq (get submitBtn :disabled) false)
+          (eq (get statusEl :textContent) "Captured.")
+          (eq (get titleEl :value) "")
+          (eq (get bodyEl :value) "")
+          (eq refreshed 1)
+          (deepEq activations (js-array "shell"))))))
+
+  (test "setActiveSession unsubscribes previous and subscribes next"
+    (lambda ()
+      (let* ((state (initialState))
+             (calls (js-array))
+             (shellState (js-object
+                           :setSession (lambda (id) (js-call calls :push (js-array "setSession" id)))))
+             (wsClient (js-object
+                         :subscribe (lambda (topic) (js-call calls :push (js-array "sub" topic)))
+                         :unsubscribe (lambda (topic) (js-call calls :push (js-array "unsub" topic))))))
+        (setActiveSession "s1" state shellState wsClient)
+        (eq (get state :session) "s1")
+        (deepEq calls (js-array (js-array "setSession" "s1") (js-array "sub" "shell:s1")))
+
+        (put calls :length 0)
+        (setActiveSession "s1" state shellState wsClient)
+        (deepEq calls (js-array))
+
+        (setActiveSession "s2" state shellState wsClient)
+        (eq (get state :session) "s2")
+        (deepEq calls
+                (js-array
+                  (js-array "unsub" "shell:s1")
+                  (js-array "setSession" "s2")
+                  (js-array "sub" "shell:s2"))))))
+
+  (test "applySessionMeta reads meta or top-level without clobbering omitted fields"
+    (lambda ()
+      (let ((state (initialState)))
+        (put state :file "/tmp/orig.org")
+        (put state :headline "Inbox")
+        (put state :template "note")
+
+        (applySessionMeta state (js-object :id "s1"))
+        (eq (get state :file) "/tmp/orig.org")
+        (eq (get state :headline) "Inbox")
+        (eq (get state :template) "note")
+
+        (applySessionMeta state
+          (js-object :id "s2"
+                     :meta (js-object :file "/tmp/m.org" :headline "" :template "task")))
+        (eq (get state :file) "/tmp/m.org")
+        (eq (get state :headline) "")
+        (eq (get state :template) "task")
+
+        (applySessionMeta state
+          (js-object :id "s3" :file "/tmp/top.org" :headline "Tasks" :template "idea"))
+        (eq (get state :file) "/tmp/top.org")
+        (eq (get state :headline) "Tasks")
+        (eq (get state :template) "idea"))))
+
+  (test "handleWsEvent filters output by session, handles switch, and ignores control frames"
+    (lambda ()
+      (let* ((state (initialState))
+             (appended (js-array))
+             (rendered (js-array))
+             (wsCalls (js-array))
+             (replaced nil)
+             (cleared 0)
+             (refreshed 0)
+             (pills 0)
+             (sessionsRendered 0)
+             (ctx (js-object
+                    :ws (js-object
+                          :parseWSMessage (lambda (raw)
+                                            (try
+                                              (js-call globalThis.JSON :parse raw)
+                                              (catch _e nil)))
+                          :isControlMessage (lambda (msg)
+                                              (or (= (get msg :type) "subscribed")
+                                                  (= (get msg :type) "pong"))))
+                    :state state
+                    :shellState (js-object
+                                  :setSession (lambda (id) (js-call wsCalls :push (js-array "setSession" id)))
+                                  :appendEntry (lambda (m) (js-call appended :push m))
+                                  :replaceTranscript (lambda (items) (setq replaced items)))
+                    :shellApi (js-object
+                                :renderEntry (lambda (m) (js-call rendered :push m))
+                                :clearTranscript (lambda () (setq cleared (1+ cleared))))
+                    :wsClient (js-object
+                                :subscribe (lambda (t0) (js-call wsCalls :push (js-array "sub" t0)))
+                                :unsubscribe (lambda (t0) (js-call wsCalls :push (js-array "unsub" t0))))
+                    :transcriptEl (makeFakeElement "div")
+                    :updatePill (lambda () (setq pills (1+ pills)))
+                    :renderCompletions (lambda () nil)
+                    :renderSessions (lambda () (setq sessionsRendered (1+ sessionsRendered)))
+                    :refreshTasks (lambda () (setq refreshed (1+ refreshed)))
+                    :openForm (lambda () nil))))
+        (put state :session "s1")
+
+        ;; Invalid JSON and control message ignored
+        (handleWsEvent "{bad" ctx)
+        (handleWsEvent (js-call globalThis.JSON :stringify
+                                (js-object :type "subscribed" :topic "tasks")) ctx)
+        (eq (js-length appended) 0)
+
+        ;; Other session output filtered out
+        (handleWsEvent (js-call globalThis.JSON :stringify
+                                (js-object :type "shell:output" :session "s2" :text "nope")) ctx)
+        (eq (js-length appended) 0)
+
+        ;; Matching session output rendered
+        (handleWsEvent (js-call globalThis.JSON :stringify
+                                (js-object :type "shell:output" :session "s1" :text "ok")) ctx)
+        (eq (js-length appended) 1)
+        (eq (js-length rendered) 1)
+
+        ;; Switch replaces transcript and reads session.meta
+        (handleWsEvent
+          (js-call globalThis.JSON :stringify
+                   (js-object
+                     :type "shell:switched"
+                     :session (js-object
+                                :id "s2"
+                                :meta (js-object :file "/tmp/b.org" :headline "Work" :template "note"))
+                     :transcript (js-array (js-object :kind "output" :text "hello"))))
+          ctx)
+        (eq (get state :session) "s2")
+        (eq (get state :file) "/tmp/b.org")
+        (eq (get state :headline) "Work")
+        (eq (get state :template) "note")
+        (eq cleared 1)
+        (deepEq replaced (js-array (js-object :kind "output" :text "hello")))
+        (eq (js-length rendered) 2)
+        (eq refreshed 1)
+        (eq pills 1)
+        (ok (js-call wsCalls :some (lambda (c) (and (= (aref c 0) "unsub") (= (aref c 1) "shell:s1")))))
+        (ok (js-call wsCalls :some (lambda (c) (and (= (aref c 0) "sub") (= (aref c 1) "shell:s2")))))
+
+        ;; shell:sessions changing active clears transcript and refreshes tasks
+        (handleWsEvent
+          (js-call globalThis.JSON :stringify
+                   (js-object
+                     :type "shell:sessions"
+                     :active "s3"
+                     :sessions (js-array
+                                 (js-object
+                                   :id "s3"
+                                   :meta (js-object :file "/tmp/c.org" :headline "Log" :template "task")))))
+          ctx)
+        (eq (get state :session) "s3")
+        (eq (get state :file) "/tmp/c.org")
+        (eq cleared 2)
+        (eq refreshed 2)
+        (eq sessionsRendered 1))))
+
+  (test "renderRecent hides when empty and triggers delete callback"
+    (lambda ()
+      (let* ((doc (makeFakeDoc))
+             (panel (makeFakeElement "details"))
+             (summary (makeFakeElement "summary"))
+             (list (makeFakeElement "ul"))
+             (state (initialState))
+             (deleted nil))
+        (renderRecent doc panel summary list state
+                      (lambda (rec idx) (setq deleted (js-array rec idx))))
+        (eq (js-call panel :getAttribute "hidden") "hidden")
+        (eq (js-length (get list :children)) 0)
+
+        (put state :recent (js-array
+                             (js-object
+                               :index 0 :title "Milk" :fileName "inbox.org"
+                               :file "/tmp/inbox.org" :pos 12)))
+        (renderRecent doc panel summary list state
+                      (lambda (rec idx) (setq deleted (js-array rec idx))))
+        (isNull (js-call panel :getAttribute "hidden"))
+        (eq (get summary :textContent) "Recent captures (1)")
+        (eq (js-length (get list :children)) 1)
+        (let ((delBtn (aref (get (aref (get list :children) 0) :children) 1)))
+          (js-call delBtn :click)
+          (eq (aref deleted 1) 0)
+          (eq (get (aref deleted 0) :title) "Milk")))))
+
+  (test "renderCompletions clears completions when a chip is clicked"
+    (lambda ()
+      (let ((completionsEl (makeFakeElement "div"))
+            (inputEl (makeFakeElement "input"))
+            (doc (makeFakeDoc)))
+        (renderCompletions doc completionsEl inputEl (js-array "/target " "/template "))
+        (eq (js-length (get completionsEl :children)) 2)
+        (js-call (aref (get completionsEl :children) 0) :click)
+        (eq (get inputEl :value) "/target ")
+        (eq (get completionsEl :textContent) "")
+        (eq (get inputEl :focused) t))))
+
+  (test "renderTaskExplorer shows toggle for body leaves, updates aria-label, and auto-expands on filter"
+    (lambda ()
+      (let* ((doc (makeFakeDoc))
+             (container (makeFakeElement "div"))
+             (customElCalls 0)
+             (customEl (lambda (d tag cls text)
+                         (setq customElCalls (1+ customElCalls))
+                         (let ((n (js-call d :createElement tag)))
+                           (when cls (put n :className cls))
+                           (when (js* "text != null") (put n :textContent text))
+                           n)))
+             (snapshot (js-object
+                         :files (js-array
+                                  (js-object
+                                    :fileName "a.org"
+                                    :headings (js-array
+                                                (js-object
+                                                  :id "root" :title "Root" :todo ""
+                                                  :tags (js-array) :body "" :drawers (js-array)
+                                                  :children (js-array
+                                                              (js-object
+                                                                :id "leaf-body" :title "Has body"
+                                                                :todo "TODO" :tags (js-array)
+                                                                :body "details" :drawers (js-array)
+                                                                :children (js-array))
+                                                              (js-object
+                                                                :id "leaf-empty" :title "Empty leaf"
+                                                                :todo "DONE" :tags (js-array)
+                                                                :body "" :drawers (js-array)
+                                                                :children (js-array)))))))))
+             (collapsedStore (js-object
+                               :isOpen (lambda () false)
+                               :toggle (lambda (_id open) (not open)))))
+        ;; Filtered view auto-expands even when collapseStore returns false
+        (renderTaskExplorer doc container snapshot "TODO" "" collapsedStore (js-object :el customEl))
+        (ok (> customElCalls 0))
+        (let* ((rootNode (aref (get (aref (get container :children) 0) :children) 1))
+               (rootToggle (aref (get (aref (get rootNode :children) 0) :children) 0))
+               (childBox (aref (get rootNode :children) 1)))
+          (eq (get rootToggle :textContent) "▾")
+          (eq (js-call rootToggle :getAttribute "aria-label") "Collapse")
+          (eq (get childBox :hidden) false)
+
+          ;; Clicking toggle updates aria-label and glyph
+          (js-call rootToggle :click)
+          (eq (get rootToggle :textContent) "▸")
+          (eq (js-call rootToggle :getAttribute "aria-label") "Expand")
+          (eq (get childBox :hidden) t))
+
+        ;; Unfiltered view: leaf with body gets arrow; empty leaf gets dot and disabled
+        (renderTaskExplorer doc container snapshot "all" "" collapsedStore (js-object :el customEl))
+        (let* ((rootNode2 (aref (get (aref (get container :children) 0) :children) 1))
+               (rootToggle2 (aref (get (aref (get rootNode2 :children) 0) :children) 0)))
+          (js-call rootToggle2 :click)
+          (let* ((leafWithBody (aref (get (aref (get rootNode2 :children) 1) :children) 0))
+                 (bodyToggle (aref (get (aref (get leafWithBody :children) 0) :children) 0))
+                 (emptyLeaf (aref (get (aref (get rootNode2 :children) 1) :children) 1))
+                 (emptyToggle (aref (get (aref (get emptyLeaf :children) 0) :children) 0)))
+            (eq (get bodyToggle :textContent) "▸")
+            (eq (get bodyToggle :disabled) false)
+            (js-call bodyToggle :click)
+            (eq (get bodyToggle :textContent) "▾")
+            (eq (js-call bodyToggle :getAttribute "aria-label") "Collapse")
+            (eq (get emptyToggle :textContent) "·")
+            (eq (get emptyToggle :disabled) t))))))
+
+  (test "appendOrgTextWithLinks renders safe Org, Denote, internal links, and inline tags without XSS"
+    (lambda ()
+      (eq (resolveOrgLinkHref "https://example.com" "") "https://example.com")
+      (eq (resolveOrgLinkHref "denote:20261226T100000::#anchor" "/denote")
+          "/denote/n/20261226T100000#anchor")
+      (isNull (resolveOrgLinkHref "denote:20261226T100000" ""))
+      (isNull (resolveOrgLinkHref "javascript:alert(1)" "/denote"))
+
+      ;; When denote-web is available, denote: links become clickable anchors.
+      (let* ((doc (makeFakeDoc))
+             (box (makeFakeElement "div")))
+        (appendOrgTextWithLinks
+          doc
+          box
+          "See [[denote:20261226T100000][Root]] and https://example.com/a, plus [[javascript:alert(1)][bad]], [[file:/tmp/a.org][a.org]], and [[id:abc-1][Task]] :work:emacs:"
+          "/denote")
+        (let ((links (js-call (get box :children) :filter (lambda (c) (= (get c :tagName) "A"))))
+              (fileSpan (js-call (get box :children) :find (lambda (c) (= (get c :className) "ox-link-file"))))
+              (internalSpan (js-call (get box :children) :find (lambda (c) (= (get c :className) "ox-link-internal"))))
+              (tagGroup (js-call (get box :children) :find (lambda (c) (= (get c :className) "ox-tag-group")))))
+          (eq (js-length links) 2)
+          (eq (get (aref links 0) :href) "/denote/n/20261226T100000")
+          (eq (get (aref links 0) :textContent) "Root")
+          (eq (js-call (aref links 0) :getAttribute "title") "Open in Denote: 20261226T100000")
+          (eq (get (aref links 1) :href) "https://example.com/a")
+          (eq (js-call (aref links 1) :getAttribute "target") "_blank")
+          (eq (get fileSpan :textContent) "a.org")
+          (eq (get internalSpan :textContent) "Task")
+          (eq (js-call internalSpan :getAttribute "title") "Org link: id:abc-1")
+          (ok tagGroup)
+          (deepEq (js-call (get tagGroup :children) :map (lambda (c) (get c :textContent)))
+                  (js-array ":work:" ":emacs:"))
+          (eq (js-call (get box :children) :some (lambda (c) (= (get c :tagName) "SCRIPT"))) false))
+
+        ;; When denote-web is unavailable, denote: links render as unresolved spans with tooltip.
+        (let ((box2 (makeFakeElement "div")))
+          (appendOrgTextWithLinks doc box2 "Ref [[denote:20261226T100000][Root]]" "")
+          (eq (js-length (js-call (get box2 :children) :filter (lambda (c) (= (get c :tagName) "A")))) 0)
+          (let ((unresolved (js-call (get box2 :children) :find
+                                     (lambda (c) (= (get c :className) "ox-link-denote ox-link-unresolved")))))
+            (ok unresolved)
+            (ok (js-call (js-call unresolved :getAttribute "title") :includes "denote-web not available")))))))
+
+  (test "filterTree hides DONE and cancelled tasks when hideDone is true"
+    (lambda ()
+      (let ((tree (js-array
+                    (js-object
+                      :title "Project" :todo "" :tags (js-array) :body ""
+                      :children (js-array
+                                  (js-object :title "Open task" :todo "TODO" :todoType "todo"
+                                             :tags (js-array) :body "" :children (js-array))
+                                  (js-object :title "Finished task" :todo "DONE" :todoType "done"
+                                             :tags (js-array) :body "" :children (js-array))
+                                  (js-object :title "Cancelled task" :todo "CANCELLED" :todoType "done"
+                                             :tags (js-array) :body "" :children (js-array)))))))
+        (let ((visible (filterTree tree "all" "" t))
+              (withDone (filterTree tree "all" "" false)))
+          (eq (js-length visible) 1)
+          (deepEq (js-call (get (aref visible 0) :children) :map (lambda (c) (get c :title)))
+                  (js-array "Open task"))
+          (eq (js-length (get (aref withDone 0) :children)) 3)))))
+
+  (test "renderTaskExplorer sets data-level, omits stars, and uses target icon button"
+    (lambda ()
+      (let* ((doc (makeFakeDoc))
+             (container (makeFakeElement "div"))
+             (snapshot (js-object
+                         :denotePrefix "/denote"
+                         :files (js-array
+                                  (js-object
+                                    :fileName "a.org"
+                                    :headings (js-array
+                                                (js-object
+                                                  :id "h1" :level 1 :title "Top" :todo ""
+                                                  :tags (js-array "work") :body "" :drawers (js-array)
+                                                  :children (js-array
+                                                              (js-object
+                                                                :id "h2" :level 2 :title "Sub" :todo "TODO"
+                                                                :tags (js-array) :body "" :drawers (js-array)
+                                                                :children (js-array))))))))))
+        (renderTaskExplorer doc container snapshot "all" "" nil (js-object))
+        (let* ((rootNode (aref (get (aref (get container :children) 0) :children) 1))
+               (rowKids (get (aref (get rootNode :children) 0) :children))
+               (targetBtn (js-call rowKids :find (lambda (c) (= (get c :className) "ox-target-btn"))))
+               (childNode (aref (get (aref (get rootNode :children) 1) :children) 0)))
+          (eq (js-call rootNode :getAttribute "data-level") "1")
+          (eq (js-call rowKids :some (lambda (c) (= (get c :className) "ox-node-stars"))) false)
+          (eq (get targetBtn :textContent) "◎")
+          (eq (js-call targetBtn :getAttribute "aria-label") "Set as capture target")
+          (eq (js-call childNode :getAttribute "data-level") "2")))))
+
+  (test "buildCommanderItems includes shells, templates, commands, and flattened targets"
+    (lambda ()
+      (let ((state (initialState)))
+        (put state :session "s1")
+        (put state :sessions
+             (js-array
+               (js-object
+                 :id "s1" :title "inbox-shell" :fileName "inbox.org"
+                 :headline "Inbox" :template "task" :count 3)))
+        (put state :templates
+             (js-array
+               (js-object :value "note" :label "Note" :description "Quick note")))
+        (put state :recent
+             (js-array (js-object :title "Last captured item")))
+        (put state :snapshot
+             (js-object
+               :files (js-array
+                        (js-object
+                          :file "/tmp/inbox.org"
+                          :fileName "inbox.org"
+                          :headings (js-array
+                                      (js-object
+                                        :title "Inbox" :headlinePath "Inbox" :todo ""
+                                        :tags (js-array "home") :body "Parent body"
+                                        :children (js-array
+                                                    (js-object
+                                                      :title "Subtask" :headlinePath "Inbox/Subtask"
+                                                      :todo "TODO" :tags (js-array) :body "Detail"
+                                                      :children (js-array)))))))))
+        (let* ((items (buildCommanderItems state))
+               (undo (js-call items :find (lambda (i) (= (get i :id) "cmd:undo"))))
+               (targets (js-call items :filter (lambda (i) (= (get i :kind) "target")))))
+          (eq (js-call items :some (lambda (i) (and (= (get i :kind) "shell")
+                                                    (= (get i :sessionId) "s1")
+                                                    (= (get i :meta) "active")))) t)
+          (eq (js-call items :some (lambda (i) (and (= (get i :kind) "action")
+                                                    (= (get i :command) "/new")))) t)
+          (eq (js-call items :some (lambda (i) (and (= (get i :kind) "template")
+                                                    (= (get i :command) "/template note")))) t)
+          (ok (js-call (get undo :preview) :includes "Last captured item"))
+          (eq (js-call items :some (lambda (i) (or (= (get i :command) "/escape")
+                                                   (= (get i :command) "/capture")))) false)
+          (deepEq (js-call targets :map (lambda (t0) (get t0 :label)))
+                  (js-array "inbox.org:Inbox" "inbox.org:Inbox/Subtask")))))))

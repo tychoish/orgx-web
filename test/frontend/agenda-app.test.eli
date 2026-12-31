@@ -1,0 +1,223 @@
+(module orgx.test.agendaApp
+  (import "node:test" describe test)
+  (import "../../assets/dist/agenda-app.mjs"
+          buildCommandItems
+          filterSnapshotSections
+          itemMatches
+          renderStream
+          shiftIsoDate
+          spanStepDays
+          viewUrl)
+  (import "./test-helper.eli" eq ok)
+
+  (defun makeFakeNode (tag)
+    (let* ((textVal "")
+           (attrs (js-object))
+           (listeners (new globalThis.Map))
+           (node (js-object
+                   :tagName tag
+                   :className ""
+                   :href ""
+                   :type ""
+                   :attrs attrs
+                   :children (js-array)
+                   :listeners listeners)))
+      (js-call globalThis.Object :defineProperty node "textContent"
+               (js-object
+                 :enumerable t
+                 :get (lambda () textVal)
+                 :set (lambda (v)
+                        (setq textVal (if (js* "v == null") "" (globalThis.String v)))
+                        (when (= textVal "")
+                          (put node :children (js-array))))))
+      (put node :setAttribute
+           (lambda (k v)
+             (put attrs k (globalThis.String v))))
+      (put node :getAttribute
+           (lambda (k)
+             (let ((val (get attrs k)))
+               (if (js* "val == null") nil val))))
+      (put node :appendChild
+           (lambda (child)
+             (js-call (get node :children) :push child)
+             child))
+      (put node :addEventListener
+           (lambda (k fn)
+             (unless (js-call listeners :has k)
+               (js-call listeners :set k (js-array)))
+             (js-call (js-call listeners :get k) :push fn)))
+      (put node :emit
+           (lambda (k ev)
+             (let* ((e (js-object :defaultPrevented false))
+                    (fns (or (js-call listeners :get k) (js-array))))
+               (put e :preventDefault (lambda () (put e :defaultPrevented t)))
+               (when ev (js-call globalThis.Object :assign e ev))
+               (js-call fns :forEach (lambda (fn) (funcall fn e)))
+               e)))
+      node))
+
+  (defun makeDoc ()
+    (js-object
+      :createElement (lambda (tag) (makeFakeNode tag))
+      :createTextNode (lambda (text) (js-object :nodeType 3 :textContent text))))
+
+  (describe "orgx.agendaApp"
+    (lambda ()
+      (test "shiftIsoDate, spanStepDays, and viewUrl compute shareable state"
+        (lambda ()
+          (eq (shiftIsoDate "2026-12-30" 1) "2026-12-31")
+          (eq (shiftIsoDate "2026-12-30" 7) "2027-01-06")
+          (eq (shiftIsoDate "2026-12-30" -1) "2026-12-29")
+          (eq (spanStepDays "day") 1)
+          (eq (spanStepDays "week") 7)
+          (eq (spanStepDays "fortnight") 14)
+          (eq (spanStepDays "month") 30)
+          (eq (viewUrl "/agenda" "dc" "week" "2026-12-30" "work")
+              "/agenda/v/dc?span=week&date=2026-12-30&q=work")))
+
+      (test "itemMatches and filterSnapshotSections filter by quick chip, priority, file, and text"
+        (lambda ()
+          (let* ((items (js-array
+                          (js-object
+                            :id "1" :todo "TODO" :priority "A" :type "scheduled"
+                            :title "Ship release" :tags (js-array "ops")
+                            :category "work" :fileName "work.org")
+                          (js-object
+                            :id "2" :todo "" :priority "" :type "deadline"
+                            :title "Renew domain" :tags (js-array "admin")
+                            :category "home" :fileName "home.org")
+                          (js-object
+                            :id "3" :todo "DONE" :priority "B" :type "plain"
+                            :title "Old note" :tags (js-array)
+                            :category "misc" :fileName "misc.org")))
+                 (snap (js-object
+                         :sections (js-array
+                                     (js-object
+                                       :title "Today"
+                                       :isToday t
+                                       :count 3
+                                       :items items)))))
+            (eq (itemMatches (aref items 0) "todo" "ship" "A" "work.org") t)
+            (eq (itemMatches (aref items 0) "all" "" "B" "") false)
+            (eq (itemMatches (aref items 1) "all" "" "" "work.org") false)
+            (eq (get (filterSnapshotSections snap "scheduled" "" "" "") :totalCount) 1)
+            (eq (get (filterSnapshotSections snap "deadline" "" "" "") :totalCount) 1)
+            (eq (get (filterSnapshotSections snap "todo" "ops" "" "") :totalCount) 1)
+            (eq (get (filterSnapshotSections snap "all" "" "B" "") :totalCount) 1)
+            (eq (get (filterSnapshotSections snap "all" "" "" "home.org") :totalCount) 1)
+            (eq (get (filterSnapshotSections snap "all" "nonexistent" "" "") :totalCount) 0))))
+
+      (test "buildCommandItems includes views, filters, settings, and actions"
+        (lambda ()
+          (let* ((state (js-object
+                          :views (js-array
+                                   (js-object
+                                     :key "dc"
+                                     :label "Denote Composite"
+                                     :group "Denote"
+                                     :annotation "block"))
+                          :detailsPane false
+                          :inlineBody t))
+                 (noop (lambda () nil))
+                 (items (buildCommandItems state
+                          (js-object
+                            :openView noop
+                            :openFilter noop
+                            :setQuickFilter noop
+                            :clearFilters noop
+                            :toggleNav noop
+                            :toggleDetailsPane noop
+                            :toggleInlineBody noop
+                            :setTheme noop
+                            :setFont noop
+                            :refresh noop))))
+            (eq (js-call items :some (lambda (i) (and (= (get i :kind) "view") (= (get i :key) "dc")))) t)
+            (eq (js-call items :some (lambda (i) (= (get i :kind) "filter"))) t)
+            (eq (js-call items :some (lambda (i) (and (= (get i :kind) "setting")
+                                                      (js-call (get i :label) :includes "Show entry details")))) t)
+            (eq (js-call items :some (lambda (i) (and (= (get i :kind) "setting")
+                                                      (js-call (get i :label) :includes "Disable inline entry")))) t)
+            (eq (js-call items :some (lambda (i) (and (= (get i :kind) "action")
+                                                      (js-call (get i :label) :includes "Refresh")))) t))))
+
+      (test "renderStream right-aligns tags/capture icon and filters by file click"
+        (lambda ()
+          (let* ((doc (makeDoc))
+                 (stream (js-call doc :createElement "div"))
+                 (emptyState (js-object
+                               :snapshot (js-object :sections (js-array))
+                               :quickFilter "all"
+                               :priorityFilter ""
+                               :fileFilter ""
+                               :query ""
+                               :selectedId ""
+                               :pending false
+                               :inlineBody false
+                               :denotePrefix "/denote"
+                               :capturePrefix "/capture"
+                               :detailCache (new globalThis.Map)
+                               :expandedInline (new globalThis.Set)))
+                 (noop (lambda () nil)))
+            (renderStream doc stream emptyState "/agenda" noop noop noop)
+            (eq (get (aref (get stream :children) 0) :className) "webx-empty-state")
+
+            (let* ((populated (js-call globalThis.Object :assign
+                                (js-object)
+                                emptyState
+                                (js-object
+                                  :snapshot (js-object
+                                              :sections (js-array
+                                                          (js-object
+                                                            :title "Wed"
+                                                            :isToday t
+                                                            :count 1
+                                                            :items (js-array
+                                                                     (js-object
+                                                                       :id "x1"
+                                                                       :file "/tmp/a.org"
+                                                                       :fileName "a.org"
+                                                                       :headlinePath "Task"
+                                                                       :todo "TODO"
+                                                                       :priority "A"
+                                                                       :title "See [[denote:123][Plan [7a]]]"
+                                                                       :tags (js-array "web")
+                                                                       :category "dev"))))))))
+                   (clicked nil)
+                   (filteredFile nil)
+                   (deleted nil))
+              (renderStream doc stream populated "/agenda"
+                            (lambda (it) (setq clicked it))
+                            (lambda (f) (setq filteredFile f))
+                            noop
+                            (lambda (it) (setq deleted it)))
+              (let* ((sec (aref (get stream :children) 0))
+                     (li (aref (get (aref (get sec :children) 1) :children) 0))
+                     (top (aref (get li :children) 0))
+                     (meta (aref (get li :children) 1))
+                     (topKids (get top :children))
+                     (right (aref topKids (- (js-length topKids) 1)))
+                     (rightKids (get right :children)))
+                (ok (js-call (get sec :className) :includes "oa-section--today"))
+                (eq (get right :className) "oa-item-right")
+                (eq (get (aref rightKids 1) :className) "oa-capture-icon")
+                (eq (js-call rightKids :some (lambda (c) (= (get c :className) "oa-delete-icon"))) false)
+                (js-call (aref topKids 2) :emit "click")
+                (eq (get clicked :id) "x1")
+                (js-call (aref (get meta :children) 0) :emit "click")
+                (eq filteredFile "a.org"))
+
+              (let ((mutState (js-call globalThis.Object :assign
+                                (js-object)
+                                populated
+                                (js-object :allowMutations t))))
+                (renderStream doc stream mutState "/agenda" noop noop noop
+                              (lambda (it) (setq deleted it)))
+                (let* ((mutSec (aref (get stream :children) 0))
+                       (mutLi (aref (get (aref (get mutSec :children) 1) :children) 0))
+                       (mutTop (aref (get mutLi :children) 0))
+                       (mutRight (aref (get mutTop :children) 3))
+                       (delBtn (js-call (get mutRight :children) :find
+                                        (lambda (c) (= (get c :className) "oa-delete-icon")))))
+                  (ok delBtn)
+                  (js-call delBtn :emit "click" (js-object :stopPropagation noop))
+                  (eq (get deleted :id) "x1"))))))))))
