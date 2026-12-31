@@ -45,14 +45,12 @@
     (should-not (cdp-page-errors page))))
 
 (defun ox-cdp--test-mobile-responsive (tr _base origin)
-  (dolist (spec '(("/capture/" 320 740)
-                  ("/agenda/?span=day&date=2026-12-30" 390 844)))
-    (pcase-let ((`(,path ,w ,h) spec))
-      (cdp-with-context (page tr :viewport (list w h))
-        (cdp-page-goto page (concat origin path))
-        (cdp-page-expect-visible page "body")
-        (should (eq (cdp-page-eval page "document.documentElement.scrollWidth <= innerWidth") t))
-        (should-not (cdp-page-errors page))))))
+  (dolist (path '("/capture/" "/agenda/?span=day&date=2026-12-30"))
+    (cdp-with-context (page tr :viewport '(320 740))
+      (cdp-page-goto page (concat origin path))
+      (cdp-page-expect-visible page "body")
+      (should (eq (cdp-page-eval page "document.documentElement.scrollWidth <= innerWidth") t))
+      (should-not (cdp-page-errors page)))))
 
 (ert-deftest orgx-web-cdp-e2e ()
   "Run orgx-web and orgx-agenda browser E2E tests via cdp.el."

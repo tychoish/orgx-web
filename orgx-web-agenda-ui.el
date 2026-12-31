@@ -291,6 +291,8 @@
       (left . "0") (right . "0") (width . "100%")
       (border-left . "0") (border-right . "0") (border-radius . "0"))
      (".oa-main" (padding . "8px 8px 16px 8px"))
+     ("#oa-app .webx-header" (flex-wrap . "wrap"))
+     ("#oa-app .webx-header-controls" (flex-wrap . "wrap") (max-width . "100%"))
      (".oa-capture-icon,.oa-delete-icon" (min-width . "var(--tap-min)") (min-height . "var(--tap-min)")))
     ("@media (min-width: 768px)"
      (".oa-mobile-toolbar" (display . "none"))
