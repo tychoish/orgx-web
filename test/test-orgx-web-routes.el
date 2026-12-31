@@ -131,6 +131,46 @@
        (should (= (webx-response-status uresp) 200))
        (should (eq (plist-get udata :ok) t))))))
 
+(ert-deftest test-orgx-web-routes-recent-delete-and-styles ()
+  (test-orgx-web-routes--with-app
+   (lambda (routes file sid)
+     (let ((css (webx-css-render (orgx-web-ui-styles)))
+           (html (webx-response-body
+                  (webx-dispatch routes
+                                 (webx-request-create :method 'GET :path "/"
+                                                      :prefix "/capture")))))
+       (should (string-search "id=\"ox-recent-panel\"" html))
+       (should (string-match-p "\\.ox-tasks-search-row \\.webx-btn{[^}]*min-height:40px" css)))
+     (let ((cresp (webx-dispatch
+                   routes
+                   (webx-request-create
+                    :method 'POST :path "/api/form"
+                    :body (json-serialize (list :session sid :title "Delete me"
+                                                :template "task" :file file
+                                                :headline "Inbox"))))))
+       (should (= (webx-response-status cresp) 200)))
+     (let* ((rresp (webx-dispatch routes
+                                  (webx-request-create :method 'GET :path "/api/recent"
+                                                       :query `(("session" . ,sid)))))
+            (items (plist-get (test-orgx-web-routes--parse rresp) :items)))
+       (should (= (length items) 1))
+       (should (= (plist-get (aref items 0) :index) 0)))
+     (should (= (webx-response-status
+                 (webx-dispatch routes
+                                (webx-request-create :method 'DELETE :path "/api/recent/bad"
+                                                     :query `(("session" . ,sid)))))
+                400))
+     (let* ((dresp (webx-dispatch routes
+                                  (webx-request-create :method 'DELETE :path "/api/recent/0"
+                                                       :query `(("session" . ,sid)
+                                                                ("file" . ,file)))))
+            (ddata (test-orgx-web-routes--parse dresp)))
+       (should (= (webx-response-status dresp) 200))
+       (should (eq (plist-get ddata :ok) t))
+       (should (eq (plist-get ddata :deletedFromFile) t))
+       (let ((contents (with-temp-buffer (insert-file-contents file) (buffer-string))))
+         (should-not (string-search "Delete me" contents)))))))
+
 (ert-deftest test-orgx-web-routes-rejects-non-object-json ()
   (test-orgx-web-routes--with-app
    (lambda (routes _file _sid)

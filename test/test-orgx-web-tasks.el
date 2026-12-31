@@ -148,6 +148,37 @@
          (unless orig-hooks
            (orgx-web-tasks-remove-hooks)))))))
 
+(ert-deftest test-orgx-web-tasks-delete-entry-and-errors ()
+  (test-orgx-web-tasks--with-temp-org
+   "* Tasks\n** TODO Keep me\n** TODO Remove me\n:PROPERTIES:\n:CUSTOM_ID: rm-1\n:END:\nBody to remove.\n*** Child note\n** TODO After me\n"
+   (lambda (file)
+     (let ((res (orgx-web-tasks-delete-entry file '(:id "rm-1"))))
+       (should (eq (plist-get res :ok) t))
+       (should (equal (plist-get res :title) "Remove me"))
+       (let ((reloaded (with-temp-buffer
+                         (insert-file-contents file)
+                         (buffer-string))))
+         (should (string-search "Keep me" reloaded))
+         (should (string-search "After me" reloaded))
+         (should-not (string-search "Remove me" reloaded))
+         (should-not (string-search "Body to remove" reloaded))
+         (should-not (string-search "Child note" reloaded))))
+     (should-error
+      (orgx-web-tasks-delete-entry file '(:id "rm-1"))
+      :type 'orgx-web-tasks-not-found))))
+
+(ert-deftest test-orgx-web-tasks-delete-entry-rejects-dirty-buffer ()
+  (test-orgx-web-tasks--with-temp-org
+   "* TODO Dirty item\n:PROPERTIES:\n:CUSTOM_ID: dirty-del-1\n:END:\n"
+   (lambda (file)
+     (let ((buf (find-file-noselect file t)))
+       (with-current-buffer buf
+         (goto-char (point-max))
+         (insert "unsaved edit\n"))
+       (should-error
+        (orgx-web-tasks-delete-entry file '(:id "dirty-del-1"))
+        :type 'user-error)))))
+
 (ert-deftest test-orgx-web-tasks-normalize-title-uses-org-keywords ()
   (let ((org-todo-keywords '((sequence "OPEN" "REVIEW" "|" "SHIPPED"))))
     (should (equal "Fix parser"

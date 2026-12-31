@@ -180,6 +180,38 @@
     (".ox-tasks-search-row input"
      (flex . "1 1 auto") (min-width . "0") (min-height . "40px")
      (padding . "6px 10px") (font-size . "16px"))
+    (".ox-tasks-search-row .webx-btn"
+     (flex . "0 0 auto") (min-height . "40px") (min-width . "40px")
+     (padding . "6px 12px") (font-size . "14px"))
+    (".ox-recent-panel"
+     (flex . "0 0 auto") (border-bottom . "1px solid var(--border)")
+     (background . "var(--bg-panel)") (font-size . "13px"))
+    (".ox-recent-panel[hidden]" (display . "none"))
+    (".ox-recent-panel summary"
+     (cursor . "pointer") (padding . "7px 12px")
+     (font-weight . "600") (color . "var(--fg-muted)"))
+    (".ox-recent-list"
+     (list-style . "none") (margin . "0") (padding . "0 12px 10px")
+     (display . "flex") (flex-direction . "column") (gap . "6px"))
+    (".ox-recent-item"
+     (display . "flex") (align-items . "center") (gap . "8px")
+     (padding . "6px 8px") (border . "1px solid var(--border)")
+     (border-radius . "var(--radius-control, 6px)")
+     (background . "var(--bg-main)"))
+    (".ox-recent-info"
+     (flex . "1 1 auto") (min-width . "0")
+     (display . "flex") (flex-direction . "column") (gap . "1px"))
+    (".ox-recent-title"
+     (overflow . "hidden") (text-overflow . "ellipsis")
+     (white-space . "nowrap") (font-weight . "500"))
+    (".ox-recent-file"
+     (font-family . "var(--font-mono)") (font-size . "11px")
+     (color . "var(--fg-muted)"))
+    (".ox-recent-delete-btn"
+     (flex . "0 0 auto") (min-height . "32px") (min-width . "32px")
+     (padding . "4px 10px") (font-size . "12px"))
+    (".ox-recent-delete-btn:hover:not(:disabled)"
+     (border-color . "var(--danger)") (color . "var(--danger)"))
     (".ox-tasks-filters"
      (display . "flex") (gap . "6px") (align-items . "center")
      (overflow-x . "auto") (min-width . "0"))
@@ -373,6 +405,9 @@
      (margin-top . "10px") (font-size . "12px") (color . "var(--fg-muted)"))
     ("@media (max-width: 767px)"
      (".ox-commands-menu" (display . "inline-block") (max-width . "none"))
+     (".ox-tasks-search-row input,.ox-tasks-search-row .webx-btn"
+      (min-height . "var(--tap-min)"))
+     (".ox-recent-delete-btn" (min-height . "var(--tap-min)"))
      (".ox-commands-menu > .webx-popup-menu-list"
       (position . "absolute") (top . "auto") (bottom . "calc(100% + 6px)")
       (left . "0") (width . "min(280px, calc(100vw - 24px))")
@@ -546,6 +581,10 @@ INITIAL-CONTEXT is an optional plist with `:file', `:headline',
                                              (aria-pressed . "false")
                                              (title . "Hide DONE and cancelled tasks"))
                                             "Hide DONE")))
+                          (details ((id . "ox-recent-panel") (class . "ox-recent-panel")
+                                    (hidden . "hidden"))
+                                   (summary ((id . "ox-recent-summary")) "Recent captures")
+                                   (ul ((id . "ox-recent-list") (class . "ox-recent-list")) ""))
                           (div ((id . "ox-tasks-tree") (class . "ox-tasks-tree"))
                                ""))
                  (section ((class . "ox-pane") (data-webx-panel . "form")

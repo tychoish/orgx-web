@@ -131,7 +131,7 @@
     (".oa-active-file-chip"
      (display . "inline-flex") (align-items . "center") (gap . "6px")
      (min-height . "34px") (padding . "4px 10px")
-     (border . "1px solid var(--accent)") (border-radius . "999px")
+     (border . "1px solid var(--accent)") (border-radius . "var(--radius-control, 6px)")
      (background . "var(--bg-tint)") (color . "var(--accent)")
      (font-family . "var(--font-mono)") (font-size . "12px")
      (cursor . "pointer"))
@@ -191,6 +191,20 @@
     (".oa-capture-icon:hover,.oa-capture-icon:focus-visible"
      (color . "var(--accent)") (border-color . "var(--accent)")
      (background . "var(--bg-tint)") (text-decoration . "none"))
+    (".oa-delete-icon"
+     (display . "inline-flex") (align-items . "center") (justify-content . "center")
+     (min-width . "28px") (min-height . "28px") (padding . "2px 6px")
+     (border . "1px solid var(--border)") (border-radius . "var(--radius-control, 6px)")
+     (color . "var(--fg-muted)") (background . "var(--bg-main)")
+     (cursor . "pointer") (font-size . "14px") (line-height . "1"))
+    (".oa-delete-icon:hover,.oa-delete-icon:focus-visible"
+     (color . "var(--danger)") (border-color . "var(--danger)")
+     (background . "var(--bg-panel)"))
+    (".oa-inspector-actions"
+     (display . "flex") (align-items . "center") (flex-wrap . "wrap")
+     (gap . "8px") (margin-top . "10px"))
+    (".oa-delete-entry-btn:hover:not(:disabled)"
+     (color . "var(--danger)") (border-color . "var(--danger)"))
     (".oa-inline-body"
      (margin-top . "6px") (padding . "8px 10px")
      (border . "1px solid var(--border)") (border-radius . "6px")
@@ -277,7 +291,7 @@
       (left . "0") (right . "0") (width . "100%")
       (border-left . "0") (border-right . "0") (border-radius . "0"))
      (".oa-main" (padding . "8px 8px 16px 8px"))
-     (".oa-capture-icon" (min-width . "var(--tap-min)") (min-height . "var(--tap-min)")))
+     (".oa-capture-icon,.oa-delete-icon" (min-width . "var(--tap-min)") (min-height . "var(--tap-min)")))
     ("@media (min-width: 768px)"
      (".oa-mobile-toolbar" (display . "none"))
      (".oa-main .webx-workspace-navigation" (flex . "0 0 var(--oa-sidebar-width, 340px)"))
@@ -417,7 +431,7 @@
                             (cdr grp)))))
              groups))))
 
-(defun orgx-web-agenda-ui--render-item (base active-key span start-date item denote-prefix capture-prefix)
+(defun orgx-web-agenda-ui--render-item (base active-key span start-date item denote-prefix capture-prefix &optional allow-mutations)
   "Render one agenda ITEM `<li>' node."
   (let* ((id (plist-get item :id))
          (file (or (plist-get item :file) ""))
@@ -433,6 +447,7 @@
          (source-label (if (not (string-empty-p cat)) cat file-name))
          (filter-key (if (not (string-empty-p file-name)) file-name cat))
          (tags (append (plist-get item :tags) nil))
+         (can-delete (and allow-mutations (not (string-empty-p file))))
          (capture-href (when (and (not (string-empty-p capture-prefix))
                                   (not (string-empty-p file)))
                          (concat capture-prefix "/?file="
@@ -454,7 +469,7 @@
                   `((span ((class . "oa-prio-badge")) ,(format "[#%s]" prio))))
               (span ((class . "oa-item-title"))
                     ,@(orgx-web-agenda-ui--inline-nodes title denote-prefix))
-              ,@(when (or tags capture-href)
+              ,@(when (or tags capture-href can-delete)
                   `((div ((class . "oa-item-right"))
                          ,@(when tags
                              `((span ((class . "ox-tag-group"))
@@ -467,7 +482,14 @@
                                    (href . ,capture-href)
                                    (aria-label . "Capture")
                                    (title . "Open in Capture"))
-                                  "✎")))))))
+                                  "✎")))
+                         ,@(when can-delete
+                             `((button ((type . "button")
+                                        (class . "oa-delete-icon")
+                                        (data-oa-delete-id . ,id)
+                                        (aria-label . "Delete entry")
+                                        (title . "Delete entry"))
+                                       "×")))))))
          (div ((class . "oa-item-meta"))
               ,@(when (not (string-empty-p time-str))
                   `((span ((class . "oa-item-time")) ,time-str)))
@@ -481,7 +503,7 @@
                         (title . ,(format "Filter to %s" filter-key)))
                        ,source-label)))))))
 
-(defun orgx-web-agenda-ui--render-sections (base active-key span start-date snapshot denote-prefix capture-prefix)
+(defun orgx-web-agenda-ui--render-sections (base active-key span start-date snapshot denote-prefix capture-prefix &optional allow-mutations)
   "Render agenda SNAPSHOT sections, pending state, or empty state."
   (let ((sections (append (plist-get snapshot :sections) nil))
         (pending (eq (plist-get snapshot :pending) t))
@@ -515,7 +537,8 @@
                                     (lambda (item)
                                       (orgx-web-agenda-ui--render-item
                                        base active-key span start-date
-                                       item denote-prefix capture-prefix))
+                                       item denote-prefix capture-prefix
+                                       allow-mutations))
                                     items)))))
                sections))))))
 
@@ -531,6 +554,7 @@ is the plist from `orgx-web-agenda-render-view'."
                          "a"))
          (is-date-based (eq (plist-get active-view :isDateBased) t))
          (pending (eq (plist-get snapshot :pending) t))
+         (allow-mutations (eq (plist-get snapshot :allowMutations) t))
          (span (or (plist-get snapshot :span) "week"))
          (start-date (or (plist-get snapshot :startDate)
                          (format-time-string "%Y-%m-%d")))
@@ -579,6 +603,7 @@ is the plist from `orgx-web-agenda-render-view'."
                     (data-oa-date . ,start-date)
                     (data-oa-query . ,query)
                     (data-oa-pending . ,(if pending "true" "false"))
+                    (data-oa-allow-mutations . ,(if allow-mutations "true" "false"))
                     (data-oa-denote-prefix . ,denote-prefix)
                     (data-oa-capture-prefix . ,capture-prefix))
       :body
@@ -633,7 +658,7 @@ is the plist from `orgx-web-agenda-render-view'."
                  (span ((id . "oa-ws-badge") (class . "webx-badge oa-ws-badge")
                         (data-state . "connecting")
                         (title . "Live sync status: connecting"))
-                       "Read-only"))))
+                       ,(if allow-mutations "Editable" "Read-only")))))
             (aside ((id . "oa-filter-popover") (class . "oa-filter-popover")
                     (aria-label . "Filter agenda"))
                    (h2 nil "Filter")
@@ -742,7 +767,8 @@ is the plist from `orgx-web-agenda-render-view'."
                                           (div ((id . "oa-stream"))
                                                ,(orgx-web-agenda-ui--render-sections
                                                  base active-key span start-date
-                                                 snapshot denote-prefix capture-prefix))))
+                                                 snapshot denote-prefix capture-prefix
+                                                 allow-mutations))))
                             (aside ((id . "oa-workspace-inspector")
                                     (class . "webx-workspace-inspector")
                                     (aria-label . "Entry details"))

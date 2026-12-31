@@ -73,6 +73,22 @@
   (let ((session (webx-request-query-param request "session")))
     (webx-json (list :items (orgx-web-shell-recent session)))))
 
+(defun orgx-web-routes-recent-delete (request)
+  "Delete a recent capture entry identified by `:index' in REQUEST."
+  (let* ((raw-index (webx-request-param request "index"))
+         (index (if (and raw-index (string-match-p "\\`[0-9]+\\'" raw-index))
+                    (string-to-number raw-index)
+                  (user-error "Invalid recent entry index: %s" (or raw-index ""))))
+         (session (webx-request-query-param request "session"))
+         (raw-file (webx-request-query-param request "file"))
+         (file (when (and raw-file (not (string-empty-p raw-file)))
+                 (orgx-web-shell-validate-org-path raw-file)))
+         (raw-pos (webx-request-query-param request "pos"))
+         (pos (when (and raw-pos (string-match-p "\\`[0-9]+\\'" raw-pos))
+                (string-to-number raw-pos))))
+    (webx-json
+     (orgx-web-shell-delete-recent index :session-id session :file file :pos pos))))
+
 (defun orgx-web-routes-form (request)
   "Commit a structured capture form POST in REQUEST."
   (let* ((payload (orgx-web-routes--parse-json request))
@@ -108,6 +124,7 @@
    (webx-route 'GET "/api/headlines" #'orgx-web-routes-headlines 'headlines)
    (webx-route 'GET "/api/sessions" #'orgx-web-routes-sessions 'sessions)
    (webx-route 'GET "/api/recent" #'orgx-web-routes-recent 'recent)
+   (webx-route 'DELETE "/api/recent/:index" #'orgx-web-routes-recent-delete 'recent-delete)
    (webx-route 'POST "/api/form" #'orgx-web-routes-form 'form)
    (webx-route 'POST "/api/shell/undo" #'orgx-web-routes-undo 'undo)
    (webx-route 'POST "/api/tasks/todo" #'orgx-web-routes-task-todo 'task-todo)))

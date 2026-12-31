@@ -5,6 +5,7 @@ import {
   formatTargetPill,
   applySessionMeta,
   setActiveSession,
+  renderRecent,
   renderCompletions,
   handleWsEvent,
   submitCaptureForm,
@@ -46,6 +47,7 @@ function makeFakeElement(tag = "div") {
     },
     setAttribute(k, v) { attrs.set(k, String(v)); },
     getAttribute(k) { return attrs.get(k) ?? null; },
+    removeAttribute(k) { attrs.delete(k); },
     appendChild(child) { el.children.push(child); return child; },
     addEventListener(type, fn) {
       if (!listeners.has(type)) listeners.set(type, []);
@@ -357,6 +359,29 @@ test("handleWsEvent filters output by session, handles switch, and ignores contr
   assert.strictEqual(cleared, 2);
   assert.strictEqual(refreshed, 2);
   assert.strictEqual(sessionsRendered, 1);
+});
+
+test("renderRecent hides when empty and triggers delete callback", () => {
+  const doc = makeFakeDoc();
+  const panel = makeFakeElement("details");
+  const summary = makeFakeElement("summary");
+  const list = makeFakeElement("ul");
+  const state = initialState();
+  let deleted = null;
+
+  renderRecent(doc, panel, summary, list, state, (rec, idx) => { deleted = [rec, idx]; });
+  assert.strictEqual(panel.getAttribute("hidden"), "hidden");
+  assert.strictEqual(list.children.length, 0);
+
+  state.recent = [{ index: 0, title: "Milk", fileName: "inbox.org", file: "/tmp/inbox.org", pos: 12 }];
+  renderRecent(doc, panel, summary, list, state, (rec, idx) => { deleted = [rec, idx]; });
+  assert.strictEqual(panel.getAttribute("hidden"), null);
+  assert.strictEqual(summary.textContent, "Recent captures (1)");
+  assert.strictEqual(list.children.length, 1);
+  const delBtn = list.children[0].children[1];
+  delBtn.click();
+  assert.strictEqual(deleted[1], 0);
+  assert.strictEqual(deleted[0].title, "Milk");
 });
 
 test("renderCompletions clears completions when a chip is clicked", () => {

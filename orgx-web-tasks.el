@@ -362,39 +362,48 @@ ACTIVE-FILE and ACTIVE-HEADLINE record the current shell target."
           :activeHeadline (or active-headline "")
           :files (vconcat entries))))
 
+(define-error 'orgx-web-tasks-not-found "Org heading not found" 'user-error)
+
 (defun orgx-web-tasks--locate-heading (target-spec)
   "Return buffer position of heading matching TARGET-SPEC, or nil.
-TARGET-SPEC is a plist accepting `:customId', `:orgId', `:pos', or
-`:headlinePath'."
-  (let ((custom-id (plist-get target-spec :customId))
+TARGET-SPEC is a plist accepting `:id', `:customId', `:orgId',
+`:headlinePath', or `:pos'."
+  (let ((target-id (plist-get target-spec :id))
+        (custom-id (plist-get target-spec :customId))
         (org-id (plist-get target-spec :orgId))
         (pos (plist-get target-spec :pos))
         (hl-path (plist-get target-spec :headlinePath))
         (found nil))
-    (cond
-     ((and custom-id (not (string-empty-p custom-id)))
+    (when (and (not found) custom-id (not (string-empty-p custom-id)))
       (org-map-entries
        (lambda ()
          (when (and (not found)
                     (equal (org-entry-get nil "CUSTOM_ID") custom-id))
            (setq found (point))))))
-     ((and org-id (not (string-empty-p org-id)))
+    (when (and (not found) org-id (not (string-empty-p org-id)))
       (org-map-entries
        (lambda ()
          (when (and (not found)
                     (equal (org-entry-get nil "ID") org-id))
            (setq found (point))))))
-     ((and hl-path (not (string-empty-p hl-path)))
+    (when (and (not found) target-id (not (string-empty-p target-id)))
+      (org-map-entries
+       (lambda ()
+         (when (and (not found)
+                    (or (equal (org-entry-get nil "ID") target-id)
+                        (equal (org-entry-get nil "CUSTOM_ID") target-id)))
+           (setq found (point))))))
+    (when (and (not found) hl-path (not (string-empty-p hl-path)))
       (org-map-entries
        (lambda ()
          (when (and (not found)
                     (equal (mapconcat #'identity (org-get-outline-path t) "/")
                            hl-path))
            (setq found (point))))))
-     ((and (integerp pos) (> pos 0) (<= pos (point-max)))
+    (when (and (not found) (integerp pos) (> pos 0) (<= pos (point-max)))
       (goto-char pos)
       (when (org-at-heading-p)
-        (setq found (point)))))
+        (setq found (point))))
     found))
 
 (defun orgx-web-tasks-set-todo (file target-spec &optional new-state)
@@ -419,8 +428,9 @@ or signals `user-error'."
                 (org-with-wide-buffer
                  (let ((found (orgx-web-tasks--locate-heading target-spec)))
                    (unless found
-                     (user-error "Heading not found in %s"
-                                 (file-name-nondirectory expanded)))
+                     (signal 'orgx-web-tasks-not-found
+                             (list (format "Heading not found in %s"
+                                           (file-name-nondirectory expanded)))))
                    (goto-char found)
                    (org-back-to-heading t)
                    (let ((arg (and (stringp new-state)
@@ -444,6 +454,52 @@ or signals `user-error'."
                      (list :file expanded
                            :title title
                            :todo todo
+                           :headlinePath path))))))
+          (when (and opened-here (buffer-live-p buf))
+            (with-current-buffer buf (set-buffer-modified-p nil))
+            (kill-buffer buf)))))))
+
+(defun orgx-web-tasks-delete-entry (file target-spec)
+  "Delete heading identified by TARGET-SPEC from FILE.
+TARGET-SPEC is a plist accepting `:id', `:customId', `:orgId',
+`:headlinePath', or `:pos'.  Refuses to mutate a live buffer with
+unsaved edits.  Returns plist (:ok t :file F :title T :headlinePath P)."
+  (let ((expanded (expand-file-name file)))
+    (unless (file-readable-p expanded)
+      (user-error "Org file not readable: %s" expanded))
+    (let ((already-open (get-file-buffer expanded)))
+      (when (and already-open (buffer-modified-p already-open))
+        (user-error "Buffer has unsaved edits: %s" expanded))
+      (let* ((buf (or already-open (find-file-noselect expanded t)))
+             (opened-here (not already-open)))
+        (unwind-protect
+            (with-current-buffer buf
+              (unless (derived-mode-p 'org-mode)
+                (org-mode))
+              (save-excursion
+                (org-with-wide-buffer
+                 (let ((found (orgx-web-tasks--locate-heading target-spec)))
+                   (unless found
+                     (signal 'orgx-web-tasks-not-found
+                             (list (format "Heading not found in %s"
+                                           (file-name-nondirectory expanded)))))
+                   (goto-char found)
+                   (org-back-to-heading t)
+                   (let* ((beg (point))
+                          (title (org-get-heading t t t t))
+                          (path (mapconcat #'identity (org-get-outline-path t) "/"))
+                          (end (save-excursion
+                                 (org-end-of-subtree t t)
+                                 (point))))
+                     (delete-region beg end)
+                     (save-buffer)
+                     (unless orgx-web-tasks--hooks-installed
+                       (orgx-web-tasks-invalidate expanded t))
+                     (logx-info :cat 'orgx-web :msg "Deleted Org entry"
+                                :file expanded :title title)
+                     (list :ok t
+                           :file expanded
+                           :title title
                            :headlinePath path))))))
           (when (and opened-here (buffer-live-p buf))
             (with-current-buffer buf (set-buffer-modified-p nil))

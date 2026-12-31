@@ -13,10 +13,13 @@
 
 (require 'orgx-web-agenda-model)
 (require 'orgx-web-agenda-ui)
+(require 'orgx-web-tasks)
 (require 'json)
 (require 'url-util)
 (require 'webx)
 (require 'webx-resource)
+
+(defvar orgx-web-allow-task-mutations)
 
 (defconst orgx-web-agenda-routes--last-view-cookie
   "orgx-agenda-last-view"
@@ -86,11 +89,16 @@
                         :totalCount 0
                         :sections []
                         :pending t
+                        :allowMutations (if (bound-and-true-p orgx-web-allow-task-mutations) t :false)
                         :denotePrefix (orgx-web-paths-app-prefix 'denote)
                         :capturePrefix (orgx-web-paths-app-prefix 'orgx-web)
                         :warnings [])))
                (t (orgx-web-agenda-render-view
                    view-key :span span :date date :query query))))
+             (snapshot (plist-put (copy-sequence snapshot)
+                                  :allowMutations
+                                  (if (bound-and-true-p orgx-web-allow-task-mutations)
+                                      t :false)))
              (resp (webx-html (orgx-web-agenda-ui-page
                                (webx-request-prefix request) catalog snapshot))))
         (orgx-web-agenda-routes--set-last-view-cookie
@@ -125,7 +133,9 @@
 
 (defun orgx-web-agenda-routes-api-views (_request)
   "Return the agenda view catalog JSON payload."
-  (orgx-web-agenda-views-payload))
+  (plist-put (copy-sequence (orgx-web-agenda-views-payload))
+             :allowMutations
+             (if (bound-and-true-p orgx-web-allow-task-mutations) t :false)))
 
 (defun orgx-web-agenda-routes--job-response (result prefix key)
   "Convert async job RESULT plist into a `webx-response'."
@@ -204,14 +214,38 @@
     (user-error
      (webx-error 400 (error-message-string err)))))
 
+(defun orgx-web-agenda-routes-api-delete-entry (request)
+  "Delete Org heading `:id' in `?file=' when task mutations are enabled."
+  (if (not (bound-and-true-p orgx-web-allow-task-mutations))
+      (progn
+        (logx-warn :cat 'orgx-web-agenda :msg "Rejected entry deletion (disabled)")
+        (webx-error 403 "Task mutations are disabled (set orgx-web-allow-task-mutations)"))
+    (condition-case err
+        (let* ((id (webx-request-param request "id"))
+               (file (webx-request-query-param request "file"))
+               (hl-path (webx-request-query-param request "headlinePath"))
+               (pos-str (webx-request-query-param request "pos"))
+               (pos (when (and pos-str (string-match-p "\\`[0-9]+\\'" pos-str))
+                      (string-to-number pos-str)))
+               (safe-file (orgx-web-paths-validate-org-path file))
+               (result (orgx-web-tasks-delete-entry
+                        safe-file
+                        (list :id id :pos pos :headlinePath hl-path))))
+          (webx-json (plist-put result :id id)))
+      (orgx-web-tasks-not-found
+       (webx-error 404 (or (cadr err) "Entry not found")))
+      (user-error
+       (webx-error 400 (error-message-string err))))))
+
 (defun orgx-web-agenda-routes ()
-  "Return the list of read-only `webx-route' objects for Orgx Agenda Web."
+  "Return the list of `webx-route' objects for Orgx Agenda Web."
   (append
    (list
     (webx-route 'GET "/" #'orgx-web-agenda-routes-index 'agenda-index)
     (webx-route 'GET "/v/:key" #'orgx-web-agenda-routes-view-html 'agenda-view)
     (webx-route 'POST "/api/jobs/:id/cancel" #'orgx-web-agenda-routes-api-cancel-job 'agenda-job-cancel)
-    (webx-route 'GET "/api/entries/:id" #'orgx-web-agenda-routes-api-entry 'agenda-entry))
+    (webx-route 'GET "/api/entries/:id" #'orgx-web-agenda-routes-api-entry 'agenda-entry)
+    (webx-route 'DELETE "/api/entries/:id" #'orgx-web-agenda-routes-api-delete-entry 'agenda-entry-delete))
    (webx-resource-routes
     "/api/views"
     :list #'orgx-web-agenda-routes-api-views

@@ -129,6 +129,41 @@
        (should (equal (plist-get detail :customId) "rt-1"))
        (should (string-search "Entry detail body" (plist-get detail :body)))))))
 
+(ert-deftest test-orgx-web-agenda-routes-delete-gated-by-allow-mutations ()
+  (test-orgx-web-agenda-routes--with-env
+   (lambda (routes file outside)
+     (let ((orgx-web-allow-task-mutations nil))
+       (should (= (webx-response-status
+                   (webx-dispatch routes
+                                  (webx-request-create :method 'DELETE :path "/api/entries/rt-1"
+                                                       :query `(("file" . ,file)))))
+                  403)))
+     (let ((orgx-web-allow-task-mutations t))
+       ;; Out-of-root file rejected with 400.
+       (should (= (webx-response-status
+                   (webx-dispatch routes
+                                  (webx-request-create :method 'DELETE :path "/api/entries/rt-1"
+                                                       :query `(("file" . ,outside)))))
+                  400))
+       ;; Allowed deletion removes heading and returns 200.
+       (let* ((resp (webx-dispatch routes
+                                   (webx-request-create :method 'DELETE :path "/api/entries/rt-1"
+                                                        :query `(("file" . ,file)))))
+              (data (test-orgx-web-agenda-routes--parse resp)))
+         (should (= (webx-response-status resp) 200))
+         (should (eq (plist-get data :ok) t))
+         (should (equal (plist-get data :id) "rt-1"))
+         (should-not (string-search "Route test task"
+                                    (with-temp-buffer
+                                      (insert-file-contents file)
+                                      (buffer-string)))))
+       ;; Deleting missing heading returns 404.
+       (should (= (webx-response-status
+                   (webx-dispatch routes
+                                  (webx-request-create :method 'DELETE :path "/api/entries/rt-1"
+                                                       :query `(("file" . ,file)))))
+                  404))))))
+
 (ert-deftest test-orgx-web-agenda-routes-errors-and-readonly-405 ()
   (test-orgx-web-agenda-routes--with-env
    (lambda (routes _file outside)

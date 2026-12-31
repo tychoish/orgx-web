@@ -188,7 +188,8 @@ describe("orgx.agendaApp", () => {
     };
     let clicked = null;
     let filteredFile = null;
-    renderStream(doc, stream, populated, "/agenda", (it) => { clicked = it; }, (f) => { filteredFile = f; }, () => {});
+    let deleted = null;
+    renderStream(doc, stream, populated, "/agenda", (it) => { clicked = it; }, (f) => { filteredFile = f; }, () => {}, (it) => { deleted = it; });
     const sec = stream.children[0];
     assert.ok(sec.className.includes("oa-section--today"));
     const li = sec.children[1].children[0];
@@ -197,9 +198,18 @@ describe("orgx.agendaApp", () => {
     const right = top.children[top.children.length - 1];
     assert.strictEqual(right.className, "oa-item-right");
     assert.strictEqual(right.children[1].className, "oa-capture-icon");
+    assert.strictEqual(right.children.some((c) => c.className === "oa-delete-icon"), false);
     top.children[2].emit("click");
     assert.strictEqual(clicked.id, "x1");
     meta.children[0].emit("click");
     assert.strictEqual(filteredFile, "a.org");
+
+    const mutState = { ...populated, allowMutations: true };
+    renderStream(doc, stream, mutState, "/agenda", () => {}, () => {}, () => {}, (it) => { deleted = it; });
+    const mutRight = stream.children[0].children[1].children[0].children[0].children[3];
+    const delBtn = mutRight.children.find((c) => c.className === "oa-delete-icon");
+    assert.ok(delBtn);
+    delBtn.emit("click", { stopPropagation() {} });
+    assert.strictEqual(deleted.id, "x1");
   });
 });

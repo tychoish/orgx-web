@@ -68,11 +68,20 @@
           (item-pos (string-search "oa-item" html)))
       (should item-pos)
       (should (or (null dialog-pos) (< item-pos dialog-pos))))
-    ;; Modus tokens, wider sidebar, and mobile safety.
+    ;; Modus tokens, consistent control radius, wider sidebar, and mobile safety.
     (should (string-search "var(--warning)" css))
+    (should (string-match-p "\\.oa-active-file-chip{[^}]*border-radius:var(--radius-control, 6px)" css))
+    (should-not (string-match-p "\\.oa-active-file-chip{[^}]*border-radius:999px" css))
     (should (string-search "safe-area-inset-bottom" css))
     (should (string-search "340px" css))
     (should (string-search "var(--tap-min" css))
+    (should-not (string-search "class=\"oa-delete-icon\"" html))
+    ;; When allowMutations is enabled, render Editable badge and delete controls.
+    (let* ((mut-snap (plist-put (copy-sequence snapshot) :allowMutations t))
+           (mut-html (orgx-web-agenda-ui-page "/agenda" catalog mut-snap)))
+      (should (string-search "data-oa-allow-mutations=\"true\"" mut-html))
+      (should (string-search "Editable" mut-html))
+      (should (string-search "class=\"oa-delete-icon\"" mut-html)))
     ;; Loading bar is omitted from SSR when not pending (cleaner EWW/no-JS).
     (should-not (string-search "id=\"oa-loading-bar\"" html))
     ;; Non-date-based view hides date stepping controls and shows loading bar when pending.

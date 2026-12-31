@@ -593,17 +593,116 @@ Delegates to `orgx-web-paths-validate-org-path' with active shell files."
          (buf (plist-get ctx :buffer)))
     (with-current-buffer buf
       (vconcat
-       (seq-map (lambda (rec)
-                  (let* ((file (nth 0 rec))
-                         (pos (nth 1 rec))
-                         (text (string-trim (or (nth 2 rec) "")))
-                         (first (or (car (split-string text "\n" t)) text)))
-                    (list :file file
-                          :fileName (file-name-nondirectory file)
-                          :pos pos
-                          :title first
-                          :text text)))
-                orgx-capture-shell-undo-ring)))))
+       (seq-map-indexed
+        (lambda (rec idx)
+          (let* ((file (nth 0 rec))
+                 (pos (nth 1 rec))
+                 (text (string-trim (or (nth 2 rec) "")))
+                 (first (or (car (split-string text "\n" t)) text)))
+            (list :index idx
+                  :file file
+                  :fileName (file-name-nondirectory file)
+                  :pos pos
+                  :title first
+                  :text text)))
+        orgx-capture-shell-undo-ring)))))
+
+(defun orgx-web-shell--delete-undo-record (rec)
+  "Remove captured entry REC from its Org file when still present.
+Returns non-nil when text was deleted from disk."
+  (let* ((file (nth 0 rec))
+         (pos (nth 1 rec))
+         (text (nth 2 rec))
+         (marker (nth 3 rec))
+         (expanded (and (stringp file) (expand-file-name file))))
+    (when (and expanded (file-readable-p expanded))
+      (let ((already-open (get-file-buffer expanded)))
+        (when (and already-open (buffer-modified-p already-open))
+          (user-error "Buffer has unsaved edits: %s" expanded))
+        (when (and already-open (not (verify-visited-file-modtime already-open)))
+          (with-current-buffer already-open
+            (revert-buffer t t t)))
+        (let* ((buf (or already-open (find-file-noselect expanded t)))
+               (opened-here (not already-open))
+               (deleted nil))
+          (unwind-protect
+              (with-current-buffer buf
+                (save-excursion
+                  (org-with-wide-buffer
+                   (let* ((anchor (if (and (markerp marker)
+                                           (eq (marker-buffer marker) buf)
+                                           (marker-position marker))
+                                      (marker-position marker)
+                                    pos))
+                          (len (+ (length text) 1)))
+                     (goto-char (min anchor (point-max)))
+                     (cond
+                      ((search-forward text (min (point-max) (+ (point) (* len 2))) t)
+                       (delete-region (match-beginning 0)
+                                      (min (point-max) (+ (match-end 0) 1)))
+                       (setq deleted t))
+                      (t
+                       (goto-char (max (point-min) (- anchor (* len 2))))
+                       (when (search-forward text (min (point-max) (+ anchor len)) t)
+                         (delete-region (match-beginning 0)
+                                        (min (point-max) (+ (match-end 0) 1)))
+                         (setq deleted t))))
+                     (when deleted
+                       (save-buffer))))))
+            (when (and opened-here (buffer-live-p buf))
+              (with-current-buffer buf (set-buffer-modified-p nil))
+              (kill-buffer buf)))
+          deleted)))))
+
+(cl-defun orgx-web-shell-delete-recent (index &key session-id file pos)
+  "Delete entry at INDEX from SESSION-ID's recent capture undo ring.
+Optional FILE and POS guard against stale ring indices."
+  (let* ((shell (orgx-web-shell-ensure-controller))
+         (ctx (orgx-web-shell-active-context session-id))
+         (sid (plist-get ctx :session))
+         (buf (plist-get ctx :buffer))
+         (session (webx-shell-get-session shell sid)))
+    (unless (and (integerp index) (>= index 0))
+      (user-error "Invalid recent entry index: %S" index))
+    (let* ((ring (with-current-buffer buf orgx-capture-shell-undo-ring))
+           (rec (nth index ring)))
+      (unless rec
+        (user-error "Recent entry index out of range: %d" index))
+      (let* ((rec-file (expand-file-name (nth 0 rec)))
+             (rec-pos (nth 1 rec))
+             (rec-text (string-trim (or (nth 2 rec) "")))
+             (rec-marker (nth 3 rec)))
+        (when (and file (not (equal (expand-file-name file) rec-file)))
+          (user-error "Recent entry changed; refresh and try again"))
+        (when (and (integerp pos) (/= pos rec-pos))
+          (user-error "Recent entry changed; refresh and try again"))
+        (let* ((deleted (orgx-web-shell--delete-undo-record rec))
+               (msg (if deleted
+                        (format "Deleted recent capture: \"%s\" from %s"
+                                rec-text (file-name-nondirectory rec-file))
+                      (format "Recent entry already absent; removed \"%s\" from recent list."
+                              rec-text))))
+          (when (markerp rec-marker)
+            (set-marker rec-marker nil))
+          (with-current-buffer buf
+            (setq-local orgx-capture-shell-undo-ring
+                        (let ((new-ring nil) (i 0))
+                          (dolist (item orgx-capture-shell-undo-ring)
+                            (unless (= i index)
+                              (push item new-ring))
+                            (setq i (1+ i)))
+                          (nreverse new-ring))))
+          (when session
+            (orgx-web-shell--sync-session-state shell session buf 'success)
+            (webx-shell-append-output shell sid msg :kind "output" :status "ready"))
+          (when (and deleted (not orgx-web-tasks--hooks-installed))
+            (orgx-web-tasks-invalidate rec-file t))
+          (list :ok t
+                :index index
+                :deletedFromFile (if deleted t :false)
+                :file rec-file
+                :message msg
+                :session sid))))))
 
 (defun orgx-web-shell-undo (&optional session-id)
   "Undo the last capture in SESSION-ID's shell buffer."

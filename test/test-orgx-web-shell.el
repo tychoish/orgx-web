@@ -55,6 +55,34 @@
          (should (eq (plist-get undo-res :ok) t))
          (should (= (length (orgx-web-shell-recent sid)) 0)))))))
 
+(ert-deftest test-orgx-web-shell-delete-recent-specific-and-stale ()
+  (test-orgx-web-shell--with-env
+   (lambda (shell session sid file _events)
+     (orgx-web-shell--on-submit session "First recent" shell)
+     (orgx-web-shell--on-submit session "Second recent" shell)
+     (let ((recent (orgx-web-shell-recent sid)))
+       (should (= (length recent) 2))
+       (should (= (plist-get (aref recent 0) :index) 0))
+       (should (= (plist-get (aref recent 1) :index) 1))
+       ;; Delete the older entry (index 1), preserving index 0.
+       (let ((res (orgx-web-shell-delete-recent
+                   1 :session-id sid :file file :pos (plist-get (aref recent 1) :pos))))
+         (should (eq (plist-get res :ok) t))
+         (should (eq (plist-get res :deletedFromFile) t)))
+       (let ((contents (with-temp-buffer (insert-file-contents file) (buffer-string))))
+         (should (string-search "Second recent" contents))
+         (should-not (string-search "First recent" contents)))
+       (should (= (length (orgx-web-shell-recent sid)) 1))
+       ;; Reject out-of-range index and mismatched file/pos.
+       (should-error (orgx-web-shell-delete-recent 5 :session-id sid) :type 'user-error)
+       (should-error (orgx-web-shell-delete-recent 0 :session-id sid :pos 99999) :type 'user-error)
+       ;; Manually removing text from disk still clears the stale ring entry.
+       (with-temp-file file (insert "* Tasks\n"))
+       (let ((stale-res (orgx-web-shell-delete-recent 0 :session-id sid)))
+         (should (eq (plist-get stale-res :ok) t))
+         (should (eq (plist-get stale-res :deletedFromFile) :false))
+         (should (= (length (orgx-web-shell-recent sid)) 0)))))))
+
 (ert-deftest test-orgx-web-shell-semicolon-opens-form ()
   (test-orgx-web-shell--with-env
    (lambda (shell session _sid _file events)

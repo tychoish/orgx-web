@@ -126,6 +126,7 @@
       :date (or (and body (js-call body :getAttribute "data-oa-date")) (todayIso))
       :query (or (and body (js-call body :getAttribute "data-oa-query")) "")
       :pending (= (and body (js-call body :getAttribute "data-oa-pending")) "true")
+      :allowMutations (= (and body (js-call body :getAttribute "data-oa-allow-mutations")) "true")
       :quickFilter "all"
       :priorityFilter ""
       :fileFilter ""
@@ -151,11 +152,13 @@
         (js-call el :setAttribute "hidden" "hidden")
         (js-call el :removeAttribute "hidden"))))
 
-  (defun renderDetailContent (doc container detail state)
+  (defun renderDetailContent (doc container detail state onDeleteItem)
     (let* ((bodyText (or (get detail :body) ""))
            (denotePrefix (get state :denotePrefix))
            (capturePrefix (get state :capturePrefix))
-           (capHref (buildCaptureHref capturePrefix (get detail :file) (get detail :headlinePath))))
+           (allowMutations (not (not (get state :allowMutations))))
+           (capHref (buildCaptureHref capturePrefix (get detail :file) (get detail :headlinePath)))
+           (canDelete (and allowMutations (get detail :file) (not (= (get detail :file) "")))))
       (when (> (js-length bodyText) 0)
         (let ((body (js-call doc :createElement "div")))
           (put body :className "oa-inspector-body")
@@ -169,12 +172,24 @@
             (put empty :className "webx-empty-state-message")
             (put empty :textContent "No body text for this entry.")
             (js-call container :appendChild empty))))
-      (when capHref
-        (let ((link (js-call doc :createElement "a")))
-          (put link :className "webx-btn webx-btn--secondary")
-          (put link :href capHref)
-          (put link :textContent "Open in Capture")
-          (js-call container :appendChild link)))))
+      (when (or capHref canDelete)
+        (let ((actions (js-call doc :createElement "div")))
+          (put actions :className "oa-inspector-actions")
+          (when capHref
+            (let ((link (js-call doc :createElement "a")))
+              (put link :className "webx-btn webx-btn--secondary")
+              (put link :href capHref)
+              (put link :textContent "Open in Capture")
+              (js-call actions :appendChild link)))
+          (when canDelete
+            (let ((del (js-call doc :createElement "button")))
+              (put del :type "button")
+              (put del :className "webx-btn webx-btn--secondary oa-delete-entry-btn")
+              (put del :textContent "Delete entry")
+              (js-call del :addEventListener "click"
+                (lambda () (when onDeleteItem (funcall onDeleteItem detail))))
+              (js-call actions :appendChild del)))
+          (js-call container :appendChild actions)))))
 
   (defun renderFileFilterChip (doc slotEl state onClear)
     (when slotEl
@@ -189,7 +204,7 @@
             (js-call btn :addEventListener "click" (lambda () (funcall onClear)))
             (js-call slotEl :appendChild btn))))))
 
-  (defun renderStream (doc streamEl state prefix onSelectItem onFilterFile onToggleInline)
+  (defun renderStream (doc streamEl state prefix onSelectItem onFilterFile onToggleInline onDeleteItem)
     (when streamEl
       (let* ((filtered (filterSnapshotSections (get state :snapshot)
                                                (get state :quickFilter)
@@ -199,6 +214,7 @@
              (sections (get filtered :sections))
              (denotePrefix (get state :denotePrefix))
              (capturePrefix (get state :capturePrefix))
+             (allowMutations (not (not (get state :allowMutations))))
              (hint (and (get state :snapshot) (get (get state :snapshot) :hint)))
              (si 0))
         (put streamEl :textContent "")
@@ -261,7 +277,8 @@
                        (filterKey (if (> (js-length fileName) 0) fileName cat))
                        (tags (or (get it :tags) (js-array)))
                        (capHref (buildCaptureHref capturePrefix (get it :file) (get it :headlinePath)))
-                       (right (when (or (> (js-length tags) 0) capHref)
+                       (canDelete (and allowMutations (get it :file) (not (= (get it :file) ""))))
+                       (right (when (or (> (js-length tags) 0) capHref canDelete)
                                 (js-call doc :createElement "div"))))
                   (put li :className (if (= id (get state :selectedId))
                                        "oa-item oa-item--selected"
@@ -305,6 +322,19 @@
                         (js-call a :setAttribute "aria-label" "Capture")
                         (js-call a :setAttribute "title" "Open in Capture")
                         (js-call right :appendChild a)))
+                    (when canDelete
+                      (let ((del (js-call doc :createElement "button")))
+                        (put del :type "button")
+                        (put del :className "oa-delete-icon")
+                        (put del :textContent "×")
+                        (js-call del :setAttribute "aria-label" "Delete entry")
+                        (js-call del :setAttribute "title" "Delete entry")
+                        (js-call del :addEventListener "click"
+                          (lambda (ev)
+                            (when (and ev (get ev :stopPropagation))
+                              (js-call ev :stopPropagation))
+                            (when onDeleteItem (funcall onDeleteItem it))))
+                        (js-call right :appendChild del)))
                     (js-call top :appendChild right))
                   (js-call li :appendChild top)
                   (put meta :className "oa-item-meta")
@@ -335,7 +365,7 @@
                       (put sum :textContent "Details")
                       (js-call det :appendChild sum)
                       (if cachedDetail
-                        (renderDetailContent doc det cachedDetail state)
+                        (renderDetailContent doc det cachedDetail state onDeleteItem)
                         (let ((p (js-call doc :createElement "p")))
                           (put p :textContent "Loading details…")
                           (js-call det :appendChild p)))
@@ -351,7 +381,7 @@
             (setq si (1+ si))))
         filtered)))
 
-  (defun renderInspector (doc inspectorEl detail state)
+  (defun renderInspector (doc inspectorEl detail state onDeleteItem)
     (when inspectorEl
       (put inspectorEl :textContent "")
       (let* ((h3 (js-call doc :createElement "h3"))
@@ -366,7 +396,7 @@
             (js-call b :setAttribute "data-todo" todo)
             (put b :textContent todo)
             (js-call inspectorEl :appendChild b)))
-        (renderDetailContent doc inspectorEl detail state))))
+        (renderDetailContent doc inspectorEl detail state onDeleteItem))))
 
   (defun buildCommandItems (state actions)
     (let ((items (js-array))
@@ -494,6 +524,7 @@
            (cancelActiveLoad nil)
            (refreshCatalog nil)
            (selectItem nil)
+           (deleteItem nil)
            (setFilterOpen nil)
            (setNavCollapsed nil)
            (setDetailsPane nil)
@@ -558,6 +589,37 @@
             (js-call filterToggleBtn :setAttribute "aria-expanded" (if open "true" "false")))
           (when (and open queryInputEl)
             (js-call queryInputEl :focus))))
+      (setq deleteItem
+        (lambda (item)
+          (when (and (get state :allowMutations) item (get item :file) (not (= (get item :file) "")))
+            (let* ((title (or (get item :title) "this entry"))
+                   (ok (if (and win (get win :confirm))
+                         (js-call win :confirm (str "Delete \"" title "\" from " (or (get item :fileName) (get item :file)) "?"))
+                         t)))
+              (when ok
+                (let* ((id (or (get item :id) ""))
+                       (url (str prefix "/api/entries/" (js-call (js* "globalThis") :encodeURIComponent id)
+                                 "?file=" (js-call (js* "globalThis") :encodeURIComponent (get item :file))
+                                 "&pos=" (or (get item :pos) 0)
+                                 (if (and (get item :headlinePath) (not (= (get item :headlinePath) "")))
+                                   (str "&headlinePath=" (js-call (js* "globalThis") :encodeURIComponent (get item :headlinePath)))
+                                   ""))))
+                  (js-call
+                    (js-call
+                      (js-call http :fetchJson url (js-object :method "DELETE"))
+                      :then (lambda ()
+                              (js-call (get state :detailCache) :delete id)
+                              (js-call (get state :cache) :clear)
+                              (when (= (get state :selectedId) id)
+                                (put state :selectedId "")
+                                (when inspectorEl
+                                  (put inspectorEl :textContent "")))
+                              (notifyToast doc dom (str "Deleted \"" title "\".") "info")
+                              (funcall loadView (get state :view) (js-object :force t))))
+                    :catch (lambda (err)
+                             (notifyToast doc dom
+                               (str "Could not delete entry: " (or (and err (get err :message)) err))
+                               "error")))))))))
       (setq rerenderStream
         (lambda ()
           (let ((rendered (renderStream doc streamEl state prefix selectItem applyFileFilter
@@ -565,7 +627,8 @@
                               (if open
                                 (js-call (get state :expandedInline) :add id)
                                 (js-call (get state :expandedInline) :delete id))
-                              (funcall rerenderStream)))))
+                              (funcall rerenderStream))
+                            deleteItem)))
             (renderFileFilterChip doc fileChipSlot state
               (lambda () (funcall applyFileFilter "")))
             (when countEl
@@ -604,7 +667,7 @@
                       (lambda (detail)
                         (js-call (get state :detailCache) :set id detail)
                         (when (get state :detailsPane)
-                          (renderInspector doc inspectorEl detail state))
+                          (renderInspector doc inspectorEl detail state deleteItem))
                         (when (get state :inlineBody)
                           (funcall rerenderStream)))))
                 (if cached
@@ -746,6 +809,8 @@
               (js-call http :fetchJson (str prefix "/api/views"))
               :then (lambda (data)
                       (put state :views (or (get data :views) (js-array)))
+                      (when (isDefined (get data :allowMutations))
+                        (put state :allowMutations (not (not (get data :allowMutations)))))
                       (funcall syncDateVisibility nil)))
             :catch (lambda (err)
                      (notifyToast doc dom
@@ -987,7 +1052,10 @@
                           :onState (lambda (st)
                                      (when badgeEl
                                        (js-call badgeEl :setAttribute "data-state" st)
-                                       (put badgeEl :textContent (if (= st "open") "Live" "Read-only"))))
+                                       (put badgeEl :textContent
+                                         (if (= st "open")
+                                           "Live"
+                                           (if (get state :allowMutations) "Editable" "Read-only")))))
                           :onMessage (lambda (raw)
                                        (let ((msg (js-call wsMod :parseWSMessage raw)))
                                          (when (and msg (not (js-call wsMod :isControlMessage msg)))

@@ -71,6 +71,47 @@
           (when wsClient
             (js-call wsClient :subscribe (str "shell:" nextSid)))))))
 
+  (defun renderRecent (doc panelEl summaryEl listEl state onDelete)
+    (when (and panelEl listEl)
+      (put listEl :textContent "")
+      (let* ((items (or (get state :recent) (js-array)))
+             (len (js-length items))
+             (i 0))
+        (if (= len 0)
+          (js-call panelEl :setAttribute "hidden" "hidden")
+          (progn
+            (js-call panelEl :removeAttribute "hidden")
+            (when summaryEl
+              (put summaryEl :textContent (str "Recent captures (" len ")")))
+            (while (< i len)
+              (let* ((rec (aref items i))
+                     (li (js-call doc :createElement "li"))
+                     (info (js-call doc :createElement "div"))
+                     (titleEl (js-call doc :createElement "span"))
+                     (fileEl (js-call doc :createElement "span"))
+                     (delBtn (js-call doc :createElement "button"))
+                     (idx (if (isDefined (get rec :index)) (get rec :index) i)))
+                (put li :className "ox-recent-item")
+                (put info :className "ox-recent-info")
+                (put titleEl :className "ox-recent-title")
+                (put titleEl :textContent (or (get rec :title) (get rec :text) "Untitled capture"))
+                (put fileEl :className "ox-recent-file")
+                (put fileEl :textContent (or (get rec :fileName) ""))
+                (js-call info :appendChild titleEl)
+                (when (and (get rec :fileName) (not (= (get rec :fileName) "")))
+                  (js-call info :appendChild fileEl))
+                (put delBtn :type "button")
+                (put delBtn :className "webx-btn webx-btn--secondary ox-recent-delete-btn")
+                (put delBtn :textContent "Delete")
+                (js-call delBtn :setAttribute "aria-label"
+                  (str "Delete recent capture " (or (get rec :title) "")))
+                (js-call delBtn :addEventListener "click"
+                  (lambda () (when onDelete (funcall onDelete rec idx))))
+                (js-call li :appendChild info)
+                (js-call li :appendChild delBtn)
+                (js-call listEl :appendChild li))
+              (setq i (1+ i))))))))
+
   (defun renderCompletions (doc completionsEl inputEl candidates)
     (when completionsEl
       (put completionsEl :textContent "")
@@ -388,6 +429,9 @@
            (inputEl (js-call doc :getElementById "ox-shell-input"))
            (shellFormEl (js-call doc :getElementById "ox-shell-form"))
            (tasksTreeEl (js-call doc :getElementById "ox-tasks-tree"))
+           (recentPanelEl (js-call doc :getElementById "ox-recent-panel"))
+           (recentSummaryEl (js-call doc :getElementById "ox-recent-summary"))
+           (recentListEl (js-call doc :getElementById "ox-recent-list"))
            (taskSearchEl (js-call doc :getElementById "ox-task-search"))
            (taskRefreshEl (js-call doc :getElementById "ox-task-refresh"))
            (hideDoneBtn (js-call doc :getElementById "ox-hide-done"))
@@ -414,6 +458,8 @@
            (refreshHeadlines nil)
            (refreshSessions nil)
            (refreshRecent nil)
+           (renderRecentLocal nil)
+           (deleteRecent nil)
            (openForm nil)
            (wsCtx nil))
       (when (and tabsApi (get runtime :mobile) (get (get runtime :mobile) :installKeyboardInset))
@@ -480,7 +526,8 @@
                   (when (isDefined (get data :activeHeadline))
                     (put state :headline (get data :activeHeadline)))
                   (funcall updatePill)
-                  (funcall renderTasks)))
+                  (funcall renderTasks)
+                  (funcall refreshRecent)))
               :catch (lambda (err)
                 (funcall reportError (str "Failed to refresh tasks: " (errorMessage err))))))))
       (setq refreshTemplates
@@ -517,6 +564,33 @@
                 (funcall renderSessionsLocal)))
             :catch (lambda (err)
               (funcall reportError (str "Failed to refresh sessions: " (errorMessage err)))))))
+      (setq deleteRecent
+        (lambda (rec idx)
+          (let* ((sid (get state :session))
+                 (parts (js-array)))
+            (when (and sid (not (= sid "")))
+              (js-call parts :push (str "session=" (js-call (js* "globalThis") :encodeURIComponent sid))))
+            (when (and (get rec :file) (not (= (get rec :file) "")))
+              (js-call parts :push (str "file=" (js-call (js* "globalThis") :encodeURIComponent (get rec :file)))))
+            (when (isDefined (get rec :pos))
+              (js-call parts :push (str "pos=" (js-call (js* "globalThis") :encodeURIComponent (str (get rec :pos))))))
+            (let ((url (str prefix "/api/recent/" idx
+                            (if (> (js-length parts) 0)
+                              (str "?" (js-call parts :join "&"))
+                              ""))))
+              (js-call
+                (js-call
+                  (js-call http :fetchJson url (js-object :method "DELETE"))
+                  :then (lambda (res)
+                    (when (and res (get res :message) shellApi)
+                      (js-call shellApi :renderEntry (js-object :kind "output" :text (get res :message))))
+                    (funcall refreshRecent)
+                    (funcall refreshTasks)))
+                :catch (lambda (err)
+                  (funcall reportError (str "Delete recent failed: " (errorMessage err)))))))))
+      (setq renderRecentLocal
+        (lambda ()
+          (renderRecent doc recentPanelEl recentSummaryEl recentListEl state deleteRecent)))
       (setq refreshRecent
         (lambda ()
           (let ((sid (get state :session)))
@@ -528,7 +602,8 @@
                          (str "?session=" (js-call (js* "globalThis") :encodeURIComponent sid))
                          "")))
                 :then (lambda (data)
-                  (put state :recent (or (get data :items) (js-array)))))
+                  (put state :recent (or (get data :items) (js-array)))
+                  (funcall renderRecentLocal)))
               :catch (lambda (_err) nil)))))
       (setq openForm
         (lambda (seed)
@@ -792,5 +867,5 @@
         (boot doc prefix))))
 
   (export initialState formatTargetPill applySessionMeta setActiveSession
-          renderCompletions renderSessions handleWsEvent submitCaptureForm
+          renderRecent renderCompletions renderSessions handleWsEvent submitCaptureForm
           buildCommanderItems mount boot))
