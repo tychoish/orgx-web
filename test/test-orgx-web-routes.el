@@ -54,6 +54,7 @@
                                                      :prefix "/capture"))))
        (should (= (webx-response-status html) 200))
        (should (string-match-p "ox-shell-form" (webx-response-body html)))
+       (should (string-search "interactive-widget=resizes-content" (webx-response-body html)))
        (should (string-match-p "ox-tasks-tree" (webx-response-body html)))
        (should (string-match-p "ox-commands-menu" (webx-response-body html)))
        (should (string-match-p "ox-display" (webx-response-body html)))

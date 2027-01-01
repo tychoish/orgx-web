@@ -513,6 +513,7 @@ INITIAL-CONTEXT is an optional plist with `:file', `:headline',
      (webx-dom-page
       :title "Orgx Capture"
       :full-bleed t
+      :interactive-widget "resizes-content"
       :head-extra (append (webx-view-font-head) (webx-manifest-head base))
       :styles (list (webx-view-stylesheet) (orgx-web-ui-styles))
       :scripts (list (concat base "/static/capture-app.mjs"))
