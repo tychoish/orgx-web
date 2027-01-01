@@ -12,6 +12,7 @@
 
 ;;; Code:
 
+(require 'orgx-web-manifest)
 (require 'orgx-web-paths)
 (require 'webx-apps)
 (require 'webx-css)
@@ -31,8 +32,13 @@
      ("--ox-captured-bg" . "#fff6d6"))
     ("html,body"
      (margin . "0") (padding . "0") (height . "100%")
+     (min-height . "0") (overflow . "hidden")
      (background . "var(--bg-main)") (color . "var(--fg-main)")
      (font-family . "var(--font-ui)"))
+    (".webx-shell"
+     (height . "100%") (min-height . "0") (overflow . "hidden"))
+    (".webx-main--full-bleed"
+     (min-height . "0") (overflow . "hidden"))
     ("#ox-app"
      (display . "flex") (flex-direction . "column")
      (height . "calc(100dvh - var(--webx-kb-inset, 0px))")
@@ -507,7 +513,7 @@ INITIAL-CONTEXT is an optional plist with `:file', `:headline',
      (webx-dom-page
       :title "Orgx Capture"
       :full-bleed t
-      :head-extra (webx-view-font-head)
+      :head-extra (append (webx-view-font-head) (webx-manifest-head base))
       :styles (list (webx-view-stylesheet) (orgx-web-ui-styles))
       :scripts (list (concat base "/static/capture-app.mjs"))
       :body-attrs `((data-ox-prefix . ,base)

@@ -33,6 +33,13 @@ Features:
 (orgx-web-start)
 #+end_src
 
+* Installation on Android
+
+Open Capture or Agenda over HTTPS in Chrome, then choose Install app or
+Add to home screen from Chrome's menu. Each app has its own entry and opens
+in standalone mode. It still needs a connection to the running webx server;
+the manifest does not add offline support.
+
 * Development
 
 Build and test the Eliscript frontend via ~webx-build~:

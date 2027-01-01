@@ -12,6 +12,7 @@
 
 ;;; Code:
 
+(require 'orgx-web-manifest)
 (require 'calendar)
 (require 'cl-lib)
 (require 'json)
@@ -672,7 +673,7 @@ is the plist from `orgx-web-agenda-render-view'."
      (webx-dom-page
       :title (format "Agenda · %s" (or (plist-get active-view :label) active-key))
       :full-bleed t
-      :head-extra (webx-view-font-head)
+      :head-extra (append (webx-view-font-head) (webx-manifest-head base))
       :styles (list (webx-view-stylesheet) (orgx-web-agenda-ui-styles))
       :scripts (list (concat base "/static/agenda-app.mjs"))
       :body-attrs `((data-oa-prefix . ,base)

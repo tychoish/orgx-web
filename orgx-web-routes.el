@@ -10,6 +10,7 @@
 
 ;;; Code:
 
+(require 'orgx-web-manifest)
 (require 'logx)
 (require 'webx)
 (require 'orgx-web-shell)
@@ -117,7 +118,9 @@
 
 (defun orgx-web-routes ()
   "Return the list of `webx-route' objects for Orgx Capture Web."
-  (list
+  (append
+   (orgx-web-manifest-routes "Capture")
+   (list
    (webx-route 'GET "/" #'orgx-web-routes-index 'index)
    (webx-route 'GET "/api/tasks" #'orgx-web-routes-tasks 'tasks)
    (webx-route 'GET "/api/templates" #'orgx-web-routes-templates 'templates)
@@ -127,7 +130,7 @@
    (webx-route 'DELETE "/api/recent/:index" #'orgx-web-routes-recent-delete 'recent-delete)
    (webx-route 'POST "/api/form" #'orgx-web-routes-form 'form)
    (webx-route 'POST "/api/shell/undo" #'orgx-web-routes-undo 'undo)
-   (webx-route 'POST "/api/tasks/todo" #'orgx-web-routes-task-todo 'task-todo)))
+   (webx-route 'POST "/api/tasks/todo" #'orgx-web-routes-task-todo 'task-todo))))
 
 (provide 'orgx-web-routes)
 

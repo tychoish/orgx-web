@@ -11,6 +11,7 @@
 
 ;;; Code:
 
+(require 'orgx-web-manifest)
 (require 'orgx-web-agenda-model)
 (require 'orgx-web-agenda-ui)
 (require 'orgx-web-tasks)
@@ -240,6 +241,7 @@
 (defun orgx-web-agenda-routes ()
   "Return the list of `webx-route' objects for Orgx Agenda Web."
   (append
+   (orgx-web-manifest-routes "Agenda")
    (list
     (webx-route 'GET "/" #'orgx-web-agenda-routes-index 'agenda-index)
     (webx-route 'GET "/v/:key" #'orgx-web-agenda-routes-view-html 'agenda-view)
