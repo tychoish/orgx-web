@@ -35,7 +35,8 @@
      (font-family . "var(--font-ui)"))
     ("#ox-app"
      (display . "flex") (flex-direction . "column")
-     (height . "100dvh") (max-height . "100dvh") (overflow . "hidden")
+     (height . "calc(100dvh - var(--webx-kb-inset, 0px))")
+     (max-height . "calc(100dvh - var(--webx-kb-inset, 0px))") (overflow . "hidden")
      (background . "var(--bg-main)") (color . "var(--fg-main)")
      (font-family . "var(--font-ui)"))
     (".webx-header"
@@ -132,7 +133,7 @@
      (min-height . "34px") (padding . "4px 12px"))
     (".ox-composer"
      (display . "flex") (align-items . "center") (gap . "6px")
-     (padding . "8px 10px calc(8px + env(safe-area-inset-bottom) + var(--webx-kb-inset))")
+     (padding . "8px 10px calc(8px + env(safe-area-inset-bottom))")
      (background . "var(--bg-main)")
      (border-top . "1px solid var(--border)") (flex . "0 0 auto"))
     (".ox-composer input"
