@@ -576,7 +576,7 @@ INITIAL-CONTEXT is an optional plist with `:file', `:headline',
                                   :menu-label "Quick commands"
                                   :trigger-class "ox-commands-trigger"
                                   :items (orgx-web-ui-command-items))
-                                (input ((id . "ox-shell-input") (type . "text")
+                                (input ((id . "ox-shell-input") (type . "search")
                                         (autocomplete . "off")
                                         (enterkeyhint . "send")
                                         (placeholder . "Capture task, title; body, or /command")))
