@@ -24,7 +24,8 @@
       :recent (js-array)
       :snapshot (js-object :files (js-array))
       :sessions (js-array)
-      :templates (js-array)))
+      :templates (js-array)
+      :commands (js-array)))
 
   (defun formatTargetPill (file headline template)
     (let* ((parts (if file (js-call file :split "/") (js-array)))
@@ -232,7 +233,7 @@
             ((= kind "tasks:updated")
              (funcall (get ctx :refreshTasks))))))))
 
-  (defun submitCaptureForm (doc prefix state http formSubmitBtn formStatusEl mobile refreshTasks)
+  (defun submitCaptureForm (doc prefix state http formSubmitBtn formStatusEl mobile refreshTasks onSuccess)
     (let ((payload (buildFormPayload (readFormValues doc) (get state :session))))
       (if (get payload :error)
         (when formStatusEl (put formStatusEl :textContent (get payload :error)))
@@ -250,11 +251,31 @@
                 (when formStatusEl
                   (put formStatusEl :textContent (or (get res :message) "Captured.")))
                 (funcall refreshTasks)
-                (js-call mobile :activate "shell")))
+                (if onSuccess
+                  (funcall onSuccess)
+                  (when mobile (js-call mobile :activate "shell")))))
             :catch (lambda (err)
               (when formSubmitBtn (put formSubmitBtn :disabled false))
               (when formStatusEl
                 (put formStatusEl :textContent (errorMessage err)))))))))
+
+  (defun readCommandsFromMenu (doc)
+    (let ((out (js-array))
+          (nodes (if (and doc (get doc :querySelectorAll))
+                   (js-call doc :querySelectorAll "#ox-commands-menu .webx-popup-menu-item")
+                   (js-array)))
+          (i 0))
+      (while (< i (js-length nodes))
+        (let* ((el (aref nodes i))
+               (val (or (js-call el :getAttribute "data-value") ""))
+               (labelEl (and (get el :querySelector) (js-call el :querySelector ".webx-popup-menu-label")))
+               (descEl (and (get el :querySelector) (js-call el :querySelector ".webx-popup-menu-desc")))
+               (lbl (or (and labelEl (get labelEl :textContent)) (js-call val :trim)))
+               (desc (or (and descEl (get descEl :textContent)) "")))
+          (when (not (= val ""))
+            (js-call out :push (js-object :label lbl :value val :description desc))))
+        (setq i (1+ i)))
+      out))
 
   (defun loadModule (path) (js* "import(path)"))
 
@@ -353,30 +374,38 @@
               :hint (str "Press Enter to run /template " val ".")
               :command (str "/template " val))))
         (setq ti (1+ ti)))
-      (let* ((lastItem (if (> (js-length recent) 0) (aref recent 0) nil))
+      (let* ((commands (or (get state :commands) (js-array)))
+             (lastItem (if (> (js-length recent) 0) (aref recent 0) nil))
              (undoPreview (if lastItem
                             (str "Most recent capture:\n" (or (get lastItem :title) (get lastItem :text) (js-call globalThis.JSON :stringify lastItem)))
-                            "Undo the most recent capture in the active shell.")))
-        (js-call items :push
-          (js-object :kind "cmd" :id "cmd:form" :label "/form" :meta "open form"
-                     :title "Open capture form" :preview "Open the structured capture form pre-seeded with the current target and template."
-                     :hint "Press Enter to open the form." :command "/form"))
-        (js-call items :push
-          (js-object :kind "cmd" :id "cmd:undo" :label "/undo" :meta "undo last"
-                     :title "Undo last capture" :preview undoPreview
-                     :hint "Press Enter to undo the last capture." :command "/undo"))
-        (js-call items :push
-          (js-object :kind "cmd" :id "cmd:recent" :label "/recent" :meta "history"
-                     :title "List recent captures" :preview "Print recent captures for the active shell into the transcript."
-                     :hint "Press Enter to run /recent." :command "/recent"))
-        (js-call items :push
-          (js-object :kind "cmd" :id "cmd:clear" :label "/clear" :meta "clear log"
-                     :title "Clear transcript" :preview "Clear the current shell transcript without deleting any captured Org headings."
-                     :hint "Press Enter to run /clear." :command "/clear"))
-        (js-call items :push
-          (js-object :kind "cmd" :id "cmd:help" :label "/help" :meta "commands"
-                     :title "Show shell commands" :preview "Print available slash commands and syntax hints in the transcript."
-                     :hint "Press Enter to run /help." :command "/help")))
+                            "Undo the most recent capture in the active shell."))
+             (ci 0))
+        (while (< ci (js-length commands))
+          (let* ((cmd (aref commands ci))
+                 (val (or (get cmd :value) (get cmd :label) ""))
+                 (lbl (or (get cmd :label) (js-call val :trim)))
+                 (desc (or (get cmd :description) ""))
+                 (trimmed (js-call val :trim)))
+            ;; /new is already represented by the "+ New Capture Shell" action above.
+            (when (and (not (= trimmed "")) (not (= trimmed "/new")))
+              (js-call items :push
+                (js-object
+                  :kind "cmd"
+                  :id (str "cmd:" (js-call trimmed :replace "/" ""))
+                  :label lbl
+                  :meta (cond
+                          ((js-call val :endsWith " ") "prompt")
+                          ((= trimmed "/form") "modal")
+                          (t trimmed))
+                  :title (if (= desc "") lbl (str lbl " — " desc))
+                  :preview (if (= trimmed "/undo")
+                             undoPreview
+                             (if (= desc "") (str "Run " lbl " in the active shell.") desc))
+                  :hint (if (js-call val :endsWith " ")
+                          (str "Press Enter to insert " trimmed " in the shell input.")
+                          (str "Press Enter to run " trimmed "."))
+                  :command val))))
+          (setq ci (1+ ci))))
       (collectTargetItems (get state :snapshot) items)
       items))
 
@@ -401,24 +430,10 @@
            (closeSessionsBtn (js-call doc :getElementById "ox-sessions-close"))
            (sessionsPane (js-call doc :getElementById "ox-sessions-pane"))
            (appRoot (or (js-call doc :getElementById "ox-app") (get doc :body) doc))
-           (tabsApi (when (and (get runtime :tabs) appRoot)
-                      (js-call (get runtime :tabs) :createTabs
-                        (js-object
-                          :root appRoot
-                          :onActivate (lambda (id)
-                            (when openSessionsBtn
-                              (js-call openSessionsBtn :setAttribute "aria-expanded"
-                                (if (= id "sessions") "true" "false"))))))))
-           (mobile (if tabsApi
-                     tabsApi
-                     (js-call (get runtime :mobile) :initMobileShell
-                       (js-object
-                         :document doc
-                         :window (get doc :defaultView)
-                         :onActivate (lambda (id)
-                           (when openSessionsBtn
-                             (js-call openSessionsBtn :setAttribute "aria-expanded"
-                               (if (= id "sessions") "true" "false"))))))))
+           (lastPanelTab "shell")
+           (openForm nil)
+           (tabsApi nil)
+           (mobile nil)
            (collapse (js-call (get runtime :collapse) :createCollapseStore
                        (js-object :key (str "orgx-web:" prefix))))
            (shellState (js-call (get runtime :shell) :createShellState ""))
@@ -433,8 +448,10 @@
            (recentSummaryEl (js-call doc :getElementById "ox-recent-summary"))
            (recentListEl (js-call doc :getElementById "ox-recent-list"))
            (taskSearchEl (js-call doc :getElementById "ox-task-search"))
-           (taskRefreshEl (js-call doc :getElementById "ox-task-refresh"))
            (hideDoneBtn (js-call doc :getElementById "ox-hide-done"))
+           (formDialogEl (js-call doc :getElementById "ox-form-dialog"))
+           (formCloseBtn (js-call doc :getElementById "ox-form-close"))
+           (formTitleEl (js-call doc :getElementById "ox-form-title"))
            (captureFormEl (js-call doc :getElementById "ox-capture-form"))
            (formSubmitBtn (js-call doc :getElementById "ox-form-submit"))
            (formStatusEl (js-call doc :getElementById "ox-form-status"))
@@ -445,6 +462,7 @@
            (hlListEl (js-call doc :getElementById "ox-headline-options"))
            (sessionsListEl (js-call doc :getElementById "ox-sessions-list"))
            (newSessionBtn (js-call doc :getElementById "ox-new-session"))
+           (formReturnFocus nil)
            (wsClient nil)
            (shellApi nil)
            (hasConnectedOnce false)
@@ -460,11 +478,48 @@
            (refreshRecent nil)
            (renderRecentLocal nil)
            (deleteRecent nil)
-           (openForm nil)
+           (closeForm nil)
+           (runCommand nil)
            (wsCtx nil))
+      (when (and (get runtime :tabs) appRoot)
+        (setq tabsApi
+          (js-call (get runtime :tabs) :createTabs
+            (js-object
+              :root appRoot
+              :onActivate (lambda (id)
+                (when openSessionsBtn
+                  (js-call openSessionsBtn :setAttribute "aria-expanded"
+                    (if (= id "sessions") "true" "false")))
+                (if (= id "form")
+                  (when openForm
+                    (js-call tabsApi :activate lastPanelTab)
+                    (funcall openForm (js-object :title (if inputEl (get inputEl :value) "")
+                                                 :file (get state :file)
+                                                 :headline (get state :headline)
+                                                 :template (get state :template))))
+                  (setq lastPanelTab id)))))))
+      (setq mobile
+        (if tabsApi
+          tabsApi
+          (js-call (get runtime :mobile) :initMobileShell
+            (js-object
+              :document doc
+              :window (get doc :defaultView)
+              :onActivate (lambda (id)
+                (when openSessionsBtn
+                  (js-call openSessionsBtn :setAttribute "aria-expanded"
+                    (if (= id "sessions") "true" "false")))
+                (if (= id "form")
+                  (when openForm
+                    (funcall openForm (js-object :title (if inputEl (get inputEl :value) "")
+                                                 :file (get state :file)
+                                                 :headline (get state :headline)
+                                                 :template (get state :template))))
+                  (setq lastPanelTab id)))))))
       (when (and tabsApi (get runtime :mobile) (get (get runtime :mobile) :installKeyboardInset))
         (js-call (get runtime :mobile) :installKeyboardInset (get doc :defaultView) doc))
       (put state :denotePrefix initialDenote)
+      (put state :commands (readCommandsFromMenu doc))
       (setq reportError
         (lambda (msg)
           (if shellApi
@@ -605,12 +660,51 @@
                   (put state :recent (or (get data :items) (js-array)))
                   (funcall renderRecentLocal)))
               :catch (lambda (_err) nil)))))
+      (setq closeForm
+        (lambda ()
+          (when formDialogEl
+            (if (get formDialogEl :close)
+              (when (get formDialogEl :open) (js-call formDialogEl :close))
+              (progn
+                (put formDialogEl :open false)
+                (js-call formDialogEl :removeAttribute "open"))))
+          (let ((restore (or formReturnFocus inputEl)))
+            (setq formReturnFocus nil)
+            (when (and restore (get restore :focus))
+              (js-call restore :focus)))))
       (setq openForm
         (lambda (seed)
           (seedForm doc seed)
           (when (and (isDefined seed) (get seed :file))
             (funcall refreshHeadlines (get seed :file)))
-          (js-call mobile :activate "form")))
+          (when formStatusEl (put formStatusEl :textContent ""))
+          (setq formReturnFocus (or (get doc :activeElement) inputEl))
+          (when formDialogEl
+            (if (get formDialogEl :showModal)
+              (unless (get formDialogEl :open) (js-call formDialogEl :showModal))
+              (progn
+                (put formDialogEl :open t)
+                (js-call formDialogEl :setAttribute "open" ""))))
+          (when (and formTitleEl (get formTitleEl :focus))
+            (js-call formTitleEl :focus))))
+      (setq runCommand
+        (lambda (val)
+          (cond
+            ((= val "/form")
+             (funcall openForm (js-object :title (if inputEl (get inputEl :value) "")
+                                           :file (get state :file)
+                                           :headline (get state :headline)
+                                           :template (get state :template))))
+            ((= val "/new")
+             (js-call wsClient :send (js-call shellState :buildCreateFrame "")))
+            ((and val (js-call val :endsWith " "))
+             (when mobile (js-call mobile :activate "shell"))
+             (when inputEl
+               (put inputEl :value val)
+               (js-call inputEl :focus)
+               (js-call wsClient :send (js-call shellState :buildCompleteFrame val))))
+            (val
+             (js-call wsClient :send (js-call shellState :buildSubmitFrame val))))))
       (setq wsCtx
         (js-object
           :ws ws
@@ -667,25 +761,11 @@
         (js-call shellFormEl :addEventListener "submit"
           (lambda ()
             (when completionsEl (put completionsEl :textContent "")))))
-      (let ((cmdMenu (js-call doc :getElementById "ox-commands-menu"))
-            (runCmd (lambda (val)
-                      (cond
-                        ((= val "/form")
-                         (funcall openForm (js-object :title (if inputEl (get inputEl :value) "")
-                                                       :file (get state :file)
-                                                       :headline (get state :headline)
-                                                       :template (get state :template))))
-                        ((and val (js-call val :endsWith " "))
-                         (when inputEl
-                           (put inputEl :value val)
-                           (js-call inputEl :focus)
-                           (js-call wsClient :send (js-call shellState :buildCompleteFrame val))))
-                        (val
-                         (js-call wsClient :send (js-call shellState :buildSubmitFrame val)))))))
+      (let ((cmdMenu (js-call doc :getElementById "ox-commands-menu")))
         (when (and cmdMenu (get runtime :popupMenu))
           (js-call (get runtime :popupMenu) :createPopupMenu
             (js-object :root cmdMenu :document doc
-                       :onSelect (lambda (value _item) (funcall runCmd value))))))
+                       :onSelect (lambda (value _item) (funcall runCommand value))))))
       (let ((commanderDialog (js-call doc :getElementById "ox-commander"))
             (commanderTrigger (js-call doc :getElementById "ox-commander-trigger")))
         (when (and commanderDialog (get runtime :commandMenu))
@@ -757,15 +837,8 @@
                                       (cmd (str "/target " (get node :file) ":" (get node :headlinePath))))
                                  (js-call wsClient :send (js-call shellState :buildSubmitFrame cmd))
                                  (js-call mobile :activate "shell")))
-                              ((= (get item :command) "/form")
-                               (funcall openForm (js-object :title (if inputEl (get inputEl :value) "")
-                                                             :file (get state :file)
-                                                             :headline (get state :headline)
-                                                             :template (get state :template))))
-                              ((= (get item :command) "/new")
-                               (js-call wsClient :send (js-call shellState :buildCreateFrame "")))
                               ((get item :command)
-                               (js-call wsClient :send (js-call shellState :buildSubmitFrame (get item :command)))))))
+                               (funcall runCommand (get item :command))))))
               :emptyMessage "No matching items."))))
       (when openFormBtn
         (js-call openFormBtn :addEventListener "click"
@@ -776,7 +849,24 @@
                                           :template (get state :template))))))
       (when formCancelEl
         (js-call formCancelEl :addEventListener "click"
-          (lambda () (js-call mobile :activate "shell"))))
+          (lambda () (funcall closeForm))))
+      (when formCloseBtn
+        (js-call formCloseBtn :addEventListener "click"
+          (lambda () (funcall closeForm))))
+      (when formDialogEl
+        (js-call formDialogEl :addEventListener "cancel"
+          (lambda (ev)
+            (when (and ev (get ev :preventDefault)) (js-call ev :preventDefault))
+            (funcall closeForm)))
+        (js-call formDialogEl :addEventListener "click"
+          (lambda (ev)
+            (when (and ev (= (get ev :target) formDialogEl))
+              (funcall closeForm))))
+        (js-call formDialogEl :addEventListener "keydown"
+          (lambda (ev)
+            (when (and ev (= (get ev :key) "Escape") (get formDialogEl :open))
+              (when (get ev :preventDefault) (js-call ev :preventDefault))
+              (funcall closeForm)))))
       (when formFileEl
         (js-call formFileEl :addEventListener "change"
           (lambda ()
@@ -785,7 +875,7 @@
         (js-call captureFormEl :addEventListener "submit"
           (lambda (ev)
             (js-call ev :preventDefault)
-            (submitCaptureForm doc prefix state http formSubmitBtn formStatusEl mobile refreshTasks))))
+            (submitCaptureForm doc prefix state http formSubmitBtn formStatusEl mobile refreshTasks closeForm))))
       (when openSessionsBtn
         (js-call openSessionsBtn :addEventListener "click"
           (lambda ()
@@ -798,9 +888,13 @@
         (js-call taskSearchEl :addEventListener "input"
           (lambda ()
             (put state :query (get taskSearchEl :value))
-            (funcall renderTasks))))
-      (when taskRefreshEl
-        (js-call taskRefreshEl :addEventListener "click" (lambda () (funcall refreshTasks))))
+            (funcall renderTasks)))
+        (js-call taskSearchEl :addEventListener "keydown"
+          (lambda (ev)
+            (when (and ev (= (get ev :key) "Enter"))
+              (when (get ev :preventDefault) (js-call ev :preventDefault))
+              (put state :query (get taskSearchEl :value))
+              (funcall refreshTasks)))))
       (when hideDoneBtn
         (js-call hideDoneBtn :addEventListener "click"
           (lambda ()
@@ -868,4 +962,4 @@
 
   (export initialState formatTargetPill applySessionMeta setActiveSession
           renderRecent renderCompletions renderSessions handleWsEvent submitCaptureForm
-          buildCommanderItems mount boot))
+          readCommandsFromMenu buildCommanderItems mount boot))

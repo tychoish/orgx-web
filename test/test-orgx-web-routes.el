@@ -65,6 +65,24 @@
        (should (string-search "id=\"ox-task-filters\"" (webx-response-body html)))
        (should (string-search "ox-commander" (webx-response-body html)))
        (should (string-search "ox-commander-preview" (webx-response-body html)))
+       (should-not (string-search "id=\"ox-task-refresh\"" (webx-response-body html)))
+       (should (string-search "enterkeyhint=\"search\"" (webx-response-body html)))
+       (should (string-match-p
+                "id=\"ox-hide-done\" type=\"button\" class=\"webx-chip\""
+                (webx-response-body html)))
+       (should (string-search "<dialog id=\"ox-form-dialog\"" (webx-response-body html)))
+       (should (string-search "id=\"ox-form-close\"" (webx-response-body html)))
+       (should-not (string-search "data-webx-panel=\"form\"" (webx-response-body html)))
+       (should (seq-every-p (lambda (cmd)
+                              (string-search (format "data-value=\"%s\"" cmd)
+                                             (webx-response-body html)))
+                            '("/target " "/template " "/form" "/undo" "/recent" "/new" "/clear" "/help")))
+       (let ((css (webx-css-render (orgx-web-ui-styles))))
+         (should (string-match-p "\\.ox-ws-badge{[^}]*border-radius:var(--radius-control, 6px)" css))
+         (should (string-match-p "\\.ox-form-dialog{[^}]*border-radius:10px" css))
+         (should (string-search ".ox-form-dialog::backdrop" css))
+         (should (string-match-p "#ox-app \\.ox-tasks-filters \\.webx-chip{[^}]*min-height:36px" css))
+         (should (string-search ".ox-file-group[data-open=false] > .ox-file-header" css)))
        (should-not (string-match-p "ox-chip-bar" (webx-response-body html))))
      (let* ((resp (webx-dispatch routes
                                  (webx-request-create :method 'GET :path "/api/tasks"
@@ -140,7 +158,7 @@
                                  (webx-request-create :method 'GET :path "/"
                                                       :prefix "/capture")))))
        (should (string-search "id=\"ox-recent-panel\"" html))
-       (should (string-match-p "\\.ox-tasks-search-row \\.webx-btn{[^}]*min-height:40px" css)))
+       (should (string-match-p "\\.ox-tasks-search-row input{[^}]*min-height:36px" css)))
      (let ((cresp (webx-dispatch
                    routes
                    (webx-request-create

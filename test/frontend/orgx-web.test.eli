@@ -9,7 +9,9 @@
           renderCompletions
           handleWsEvent
           submitCaptureForm
-          buildCommanderItems)
+          readCommandsFromMenu
+          buildCommanderItems
+          mount)
   (import "../../assets/dist/tasks.mjs"
           nodeMatches
           filterTree
@@ -469,7 +471,7 @@
         ;; Filtered view auto-expands even when collapseStore returns false
         (renderTaskExplorer doc container snapshot "TODO" "" collapsedStore (js-object :el customEl))
         (ok (> customElCalls 0))
-        (let* ((rootNode (aref (get (aref (get container :children) 0) :children) 1))
+        (let* ((rootNode (aref (get (aref (get (aref (get container :children) 0) :children) 1) :children) 0))
                (rootToggle (aref (get (aref (get rootNode :children) 0) :children) 0))
                (childBox (aref (get rootNode :children) 1)))
           (strictEq (get rootToggle :textContent) "▾")
@@ -484,8 +486,21 @@
 
         ;; Unfiltered view: leaf with body gets arrow; empty leaf gets dot and disabled
         (renderTaskExplorer doc container snapshot "all" "" collapsedStore (js-object :el customEl))
-        (let* ((rootNode2 (aref (get (aref (get container :children) 0) :children) 1))
+        (let* ((fileGroup (aref (get container :children) 0))
+               (fileHeader (aref (get fileGroup :children) 0))
+               (fileToggle (aref (get fileHeader :children) 0))
+               (fileTitle (aref (get fileHeader :children) 1))
+               (fileBody (aref (get fileGroup :children) 1))
+               (rootNode2 (aref (get fileBody :children) 0))
                (rootToggle2 (aref (get (aref (get rootNode2 :children) 0) :children) 0)))
+          ;; File group starts collapsed when collapseStore returns false
+          (strictEq (js-call fileGroup :getAttribute "data-open") "false")
+          (strictEq (get fileBody :hidden) t)
+          (strictEq (js-call fileToggle :getAttribute "aria-expanded") "false")
+          (js-call fileTitle :click)
+          (strictEq (js-call fileGroup :getAttribute "data-open") "true")
+          (strictEq (get fileBody :hidden) false)
+          (strictEq (js-call fileToggle :getAttribute "aria-expanded") "true")
           (js-call rootToggle2 :click)
           (let* ((leafWithBody (aref (get (aref (get rootNode2 :children) 1) :children) 0))
                  (bodyToggle (aref (get (aref (get leafWithBody :children) 0) :children) 0))
@@ -580,19 +595,55 @@
                                                                 :tags (js-array) :body "" :drawers (js-array)
                                                                 :children (js-array))))))))))
         (renderTaskExplorer doc container snapshot "all" "" nil (js-object))
-        (let* ((rootNode (aref (get (aref (get container :children) 0) :children) 1))
+        (let* ((fileGroup (aref (get container :children) 0))
+               (fileBody (aref (get fileGroup :children) 1))
+               (rootNode (aref (get fileBody :children) 0))
                (rowKids (get (aref (get rootNode :children) 0) :children))
                (targetBtn (js-call rowKids :find (lambda (c) (= (get c :className) "ox-target-btn"))))
                (childNode (aref (get (aref (get rootNode :children) 1) :children) 0)))
+          (strictEq (js-call fileGroup :getAttribute "data-open") "true")
           (strictEq (js-call rootNode :getAttribute "data-level") "1")
           (strictEq (js-call rowKids :some (lambda (c) (= (get c :className) "ox-node-stars"))) false)
           (strictEq (get targetBtn :textContent) "◎")
           (strictEq (js-call targetBtn :getAttribute "aria-label") "Set as capture target")
           (strictEq (js-call childNode :getAttribute "data-level") "2")))))
 
-  (test "buildCommanderItems includes shells, templates, commands, and flattened targets"
+  (test "readCommandsFromMenu and buildCommanderItems share slash command definitions"
     (lambda ()
-      (let ((state (initialState)))
+      (let* ((menuItem1 (js-object
+                          :getAttribute (lambda (k) (if (= k "data-value") "/target " nil))
+                          :querySelector (lambda (s)
+                                           (cond ((= s ".webx-popup-menu-label") (js-object :textContent "/target"))
+                                                 ((= s ".webx-popup-menu-desc") (js-object :textContent "Set capture file and headline"))
+                                                 (t nil)))))
+             (menuItem2 (js-object
+                          :getAttribute (lambda (k) (if (= k "data-value") "/new" nil))
+                          :querySelector (lambda (s)
+                                           (cond ((= s ".webx-popup-menu-label") (js-object :textContent "/new"))
+                                                 ((= s ".webx-popup-menu-desc") (js-object :textContent "Start a new capture shell"))
+                                                 (t nil)))))
+             (menuItem3 (js-object
+                          :getAttribute (lambda (k) (if (= k "data-value") "/undo" nil))
+                          :querySelector (lambda (s)
+                                           (cond ((= s ".webx-popup-menu-label") (js-object :textContent "/undo"))
+                                                 ((= s ".webx-popup-menu-desc") (js-object :textContent "Undo last capture"))
+                                                 (t nil)))))
+             (menuItem4 (js-object
+                          :getAttribute (lambda (k) (if (= k "data-value") "/clear" nil))
+                          :querySelector (lambda (s)
+                                           (cond ((= s ".webx-popup-menu-label") (js-object :textContent "/clear"))
+                                                 ((= s ".webx-popup-menu-desc") (js-object :textContent "Clear shell transcript"))
+                                                 (t nil)))))
+             (fakeDoc (js-object
+                        :querySelectorAll (lambda (sel)
+                                            (if (= sel "#ox-commands-menu .webx-popup-menu-item")
+                                              (js-array menuItem1 menuItem2 menuItem3 menuItem4)
+                                              (js-array)))))
+             (parsed (readCommandsFromMenu fakeDoc))
+             (state (initialState)))
+        (strictEq (js-length parsed) 4)
+        (strictEq (get (aref parsed 0) :value) "/target ")
+        (put state :commands parsed)
         (put state :session "s1")
         (put state :sessions
              (js-array
@@ -621,16 +672,129 @@
                                                       :children (js-array)))))))))
         (let* ((items (buildCommanderItems state))
                (undo (js-call items :find (lambda (i) (= (get i :id) "cmd:undo"))))
+               (targetCmd (js-call items :find (lambda (i) (= (get i :id) "cmd:target"))))
+               (newCmds (js-call items :filter (lambda (i) (= (get i :command) "/new"))))
                (targets (js-call items :filter (lambda (i) (= (get i :kind) "target")))))
           (strictEq (js-call items :some (lambda (i) (and (= (get i :kind) "shell")
                                                     (= (get i :sessionId) "s1")
                                                     (= (get i :meta) "active")))) t)
-          (strictEq (js-call items :some (lambda (i) (and (= (get i :kind) "action")
-                                                    (= (get i :command) "/new")))) t)
+          (strictEq (js-length newCmds) 1)
+          (ok targetCmd)
+          (strictEq (get targetCmd :command) "/target ")
           (strictEq (js-call items :some (lambda (i) (and (= (get i :kind) "template")
                                                     (= (get i :command) "/template note")))) t)
+          (strictEq (js-call items :some (lambda (i) (= (get i :id) "cmd:clear"))) t)
           (ok (js-call (get undo :preview) :includes "Last captured item"))
           (strictEq (js-call items :some (lambda (i) (or (= (get i :command) "/escape")
                                                    (= (get i :command) "/capture")))) false)
           (deepEq (js-call targets :map (lambda (t0) (get t0 :label)))
-                  (js-array "inbox.org:Inbox" "inbox.org:Inbox/Subtask")))))))
+                  (js-array "inbox.org:Inbox" "inbox.org:Inbox/Subtask"))))))
+
+  (test "mount wires Enter-to-sync on task search and modal focus management on form dialog"
+    (lambda ()
+      (let* ((appEl (makeFakeElement "div"))
+             (taskSearch (makeFakeElement "input"))
+             (formDialog (makeFakeElement "dialog"))
+             (formTitle (makeFakeElement "input"))
+             (formClose (makeFakeElement "button"))
+             (openFormBtn (makeFakeElement "button"))
+             (shellInput (makeFakeElement "input"))
+             (searchListeners (new globalThis.Map))
+             (dialogListeners (new globalThis.Map))
+             (fetchUrls (js-array))
+             (modalCalls (js-array))
+             (noop (lambda () nil))
+             (makeTracked (lambda (el map)
+                            (put el :addEventListener
+                                 (lambda (t0 fn)
+                                   (unless (js-call map :has t0)
+                                     (js-call map :set t0 (js-array)))
+                                   (js-call (js-call map :get t0) :push fn))))))
+        (funcall makeTracked taskSearch searchListeners)
+        (funcall makeTracked formDialog dialogListeners)
+        (put formDialog :open false)
+        (put formDialog :showModal (lambda ()
+                                     (put formDialog :open t)
+                                     (js-call modalCalls :push "open")))
+        (put formDialog :close (lambda ()
+                                 (put formDialog :open false)
+                                 (js-call modalCalls :push "close")))
+        (let* ((idMap (js-object
+                        "ox-app" appEl
+                        "ox-task-search" taskSearch
+                        "ox-form-dialog" formDialog
+                        "ox-form-title" formTitle
+                        "ox-form-close" formClose
+                        "ox-open-form-btn" openFormBtn
+                        "ox-shell-input" shellInput))
+               (doc (makeFakeDoc idMap))
+               (runtime (js-object
+                          :ws (js-object
+                                :createWSClient (lambda ()
+                                                  (js-object :connect noop :subscribe noop
+                                                             :unsubscribe noop :send noop))
+                                :wsUrlForLocation (lambda () "ws://localhost/ws")
+                                :parseWSMessage (lambda () nil)
+                                :isControlMessage (lambda () false))
+                          :shell (js-object
+                                   :createShellState (lambda ()
+                                                       (js-object :setSession noop
+                                                                  :buildSessionsFrame (lambda () "{}")
+                                                                  :buildSubmitFrame (lambda (s) s)
+                                                                  :buildCompleteFrame (lambda (s) s)
+                                                                  :buildCreateFrame (lambda () "{}")))
+                                   :mountShell (lambda () (js-object :renderEntry noop :clearTranscript noop)))
+                          :collapse (js-object
+                                      :createCollapseStore (lambda () (js-object :isOpen (lambda () t) :toggle (lambda (_id o) (not o)))))
+                          :mobile (js-object
+                                    :initMobileShell (lambda () (js-object :activate noop))
+                                    :initDisplayMenu noop
+                                    :installKeyboardInset noop)
+                          :http (js-object
+                                  :fetchJson (lambda (url)
+                                               (js-call fetchUrls :push url)
+                                               (js-call globalThis.Promise :resolve (js-object :files (js-array))))
+                                  :postJson (lambda () (js-call globalThis.Promise :resolve (js-object)))
+                                  :deleteJson (lambda () (js-call globalThis.Promise :resolve (js-object))))
+                          :dom (js-object :el (lambda (d tag cls txt)
+                                                (let ((n (js-call d :createElement tag)))
+                                                  (when cls (put n :className cls))
+                                                  (when (js* "txt != null") (put n :textContent txt))
+                                                  n))
+                                          :bindToggleGroup noop))))
+          (put doc :body (makeFakeElement "body"))
+          (put doc :defaultView (js-object :location (js-object)))
+          (put doc :querySelectorAll (lambda () (js-array)))
+          (put doc :activeElement openFormBtn)
+          (mount doc "/capture" runtime)
+
+          ;; Pressing Enter in task search triggers /api/tasks refresh with preventDefault.
+          (put fetchUrls :length 0)
+          (put taskSearch :value "deploy")
+          (let ((prevented false)
+                (keydowns (or (js-call searchListeners :get "keydown") (js-array))))
+            (js-call keydowns :forEach
+              (lambda (fn)
+                (funcall fn (js-object :key "Enter"
+                                       :preventDefault (lambda () (setq prevented t))))))
+            (strictEq prevented t)
+            (strictEq (js-length fetchUrls) 1)
+            (ok (js-call (aref fetchUrls 0) :includes "/api/tasks")))
+
+          ;; Clicking Form button opens modal dialog and focuses title; close restores focus.
+          (put openFormBtn :focused false)
+          (js-call openFormBtn :click)
+          (strictEq (get formDialog :open) t)
+          (strictEq (get formTitle :focused) t)
+          (deepEq modalCalls (js-array "open"))
+          (js-call formClose :click)
+          (strictEq (get formDialog :open) false)
+          (strictEq (get openFormBtn :focused) t)
+          (deepEq modalCalls (js-array "open" "close"))
+
+          ;; Reopen and close via backdrop click.
+          (js-call openFormBtn :click)
+          (strictEq (get formDialog :open) t)
+          (let ((clicks (or (js-call dialogListeners :get "click") (js-array))))
+            (js-call clicks :forEach (lambda (fn) (funcall fn (js-object :target formDialog)))))
+          (strictEq (get formDialog :open) false))))))

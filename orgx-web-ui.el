@@ -46,14 +46,15 @@
      (display . "inline-flex") (align-items . "center") (gap . "3px")
      (flex . "0 1 auto") (min-width . "0") (max-width . "100%")
      (overflow . "hidden") (text-overflow . "ellipsis") (white-space . "nowrap")
-     (padding . "5px 10px") (background . "var(--bg-panel)")
-     (border-radius . "6px")
+     (min-height . "36px") (padding . "6px 10px") (background . "var(--bg-panel)")
+     (border-radius . "var(--radius-control, 6px)")
      (font-family . "var(--font-mono)") (font-size . "12px"))
     (".ox-target-pill .ox-link,.ox-target-pill .ox-link-file,.ox-target-pill .ox-link-internal"
      (white-space . "nowrap"))
     (".ox-ws-badge"
      (flex . "0 0 auto") (display . "inline-flex") (align-items . "center")
-     (gap . "5px") (padding . "3px 9px")
+     (gap . "5px") (min-height . "36px") (padding . "6px 10px")
+     (border-radius . "var(--radius-control, 6px)")
      (font-family . "var(--font-mono)") (font-size . "11px"))
     (".ox-ws-badge::before"
      (content . "''") (width . "6px") (height . "6px")
@@ -178,11 +179,9 @@
     (".ox-tasks-search-row"
      (display . "flex") (gap . "6px") (align-items . "center"))
     (".ox-tasks-search-row input"
-     (flex . "1 1 auto") (min-width . "0") (min-height . "40px")
-     (padding . "6px 10px") (font-size . "16px"))
-    (".ox-tasks-search-row .webx-btn"
-     (flex . "0 0 auto") (min-height . "40px") (min-width . "40px")
-     (padding . "6px 12px") (font-size . "14px"))
+     (flex . "1 1 auto") (min-width . "0") (min-height . "36px")
+     (padding . "6px 10px") (font-size . "15px")
+     (border-radius . "var(--radius-control, 6px)"))
     (".ox-recent-panel"
      (flex . "0 0 auto") (border-bottom . "1px solid var(--border)")
      (background . "var(--bg-panel)") (font-size . "13px"))
@@ -216,7 +215,13 @@
      (display . "flex") (gap . "6px") (align-items . "center")
      (overflow-x . "auto") (min-width . "0"))
     (".ox-tasks-filters .webx-chips"
-     (flex . "0 0 auto") (overflow-x . "visible"))
+     (flex . "0 0 auto") (overflow-x . "visible") (align-items . "center"))
+    ("#ox-app .ox-tasks-filters .webx-chip"
+     (display . "inline-flex") (align-items . "center") (justify-content . "center")
+     (flex . "0 0 auto") (min-height . "36px") (padding . "5px 10px")
+     (font-family . "var(--font-ui)") (font-size . "13px")
+     (font-weight . "500") (line-height . "1.3")
+     (border-radius . "var(--radius-control, 6px)"))
     (".ox-tasks-tree"
      (flex . "1 1 auto") (min-height . "0") (overflow-y . "auto")
      (padding . "12px"))
@@ -225,9 +230,15 @@
      (border-radius . "var(--radius)") (overflow . "hidden")
      (background . "var(--bg-main)"))
     (".ox-file-header"
-     (padding . "8px 12px") (background . "var(--bg-panel)")
+     (display . "flex") (align-items . "center") (gap . "6px")
+     (padding . "6px 10px") (background . "var(--bg-panel)")
      (font-family . "var(--font-mono)") (font-weight . "600") (font-size . "13px")
      (border-bottom . "1px solid var(--border)"))
+    (".ox-file-group[data-open=false] > .ox-file-header"
+     (border-bottom . "0"))
+    (".ox-file-title"
+     (flex . "1 1 auto") (min-width . "0")
+     (cursor . "pointer") (overflow-wrap . "anywhere"))
     (".ox-node"
      (border-bottom . "1px solid var(--border)"))
     (".ox-node:last-child" (border-bottom . "none"))
@@ -329,13 +340,26 @@
      (gap . "4px 10px") (margin . "6px 0 0"))
     (".ox-drawer dt" (color . "var(--fg-muted)"))
     (".ox-drawer dd" (margin . "0") (overflow-wrap . "anywhere"))
+    (".ox-form-dialog"
+     (width . "min(36rem, 92vw)") (max-height . "85dvh") (padding . "0")
+     (overflow . "hidden") (border . "1px solid var(--border)")
+     (border-radius . "10px") (background . "var(--bg-main)")
+     (color . "var(--fg-main)")
+     (box-shadow . "0 18px 48px rgba(0, 0, 0, 0.22)"))
+    (".ox-form-dialog::backdrop"
+     (background . "rgba(17, 24, 39, 0.45)"))
+    (".ox-form-dialog-inner"
+     (display . "flex") (flex-direction . "column")
+     (max-height . "85dvh") (overflow . "hidden"))
     (".ox-form-header"
      (display . "flex") (align-items . "center") (justify-content . "space-between")
+     (gap . "12px") (flex . "0 0 auto")
      (padding . "12px 16px") (border-bottom . "1px solid var(--border)")
      (background . "var(--bg-main)"))
     (".ox-form-header h2"
      (margin . "0") (font-size . "18px") (font-weight . "600"))
     (".ox-form"
+     (flex . "1 1 auto") (min-height . "0")
      (padding . "16px") (display . "flex") (flex-direction . "column")
      (gap . "14px") (overflow-y . "auto"))
     (".ox-field"
@@ -405,7 +429,7 @@
      (margin-top . "10px") (font-size . "12px") (color . "var(--fg-muted)"))
     ("@media (max-width: 767px)"
      (".ox-commands-menu" (display . "inline-block") (max-width . "none"))
-     (".ox-tasks-search-row input,.ox-tasks-search-row .webx-btn"
+     (".ox-tasks-search-row input,#ox-app .ox-tasks-filters .webx-chip"
       (min-height . "var(--tap-min)"))
      (".ox-recent-delete-btn" (min-height . "var(--tap-min)"))
      (".ox-commands-menu > .webx-popup-menu-list"
@@ -423,7 +447,7 @@
       (display . "grid") (grid-template-columns . "minmax(340px,1fr) minmax(360px,1.15fr)"))
      (".ox-pane[data-webx-panel=shell],.ox-pane[data-webx-panel=tasks]"
       (display . "flex !important") (border-right . "1px solid var(--border)"))
-     (".ox-pane[data-webx-panel=form],.ox-pane[data-webx-panel=sessions]"
+     (".ox-pane[data-webx-panel=sessions]"
       (position . "absolute") (top . "0") (right . "0") (bottom . "0")
       (width . "min(440px,95vw)") (z-index . "50")
       (background . "var(--bg-main)")
@@ -431,13 +455,14 @@
       (box-shadow . "-8px 0 24px rgba(0,0,0,0.16)")))))
 
 (defun orgx-web-ui-command-items ()
-  "Return slash-command descriptor items for `webx-popup-menu'."
+  "Return slash-command descriptor items shared by popup menu and commander."
   '((:label "/target" :value "/target " :description "Set capture file and headline")
     (:label "/template" :value "/template " :description "Switch capture template")
     (:label "/form" :value "/form" :description "Open structured capture form")
     (:label "/undo" :value "/undo" :description "Undo last capture")
     (:label "/recent" :value "/recent" :description "List recent captures")
     (:label "/new" :value "/new" :description "Start a new capture shell")
+    (:label "/clear" :value "/clear" :description "Clear shell transcript")
     (:label "/help" :value "/help" :description "Show shell commands")))
 
 (defun orgx-web-ui-denote-prefix ()
@@ -561,12 +586,9 @@ INITIAL-CONTEXT is an optional plist with `:file', `:headline',
                           (div ((class . "ox-tasks-toolbar"))
                                (div ((class . "ox-tasks-search-row"))
                                     (input ((id . "ox-task-search") (type . "search")
-                                            (placeholder . "Filter headings, TODOs, #tags...")))
-                                    (button ((id . "ox-task-refresh") (type . "button")
-                                             (class . "webx-btn webx-btn--secondary")
-                                             (aria-label . "Sync tasks")
-                                             (title . "Refresh task tree"))
-                                            ,@(webx-control-content "↻" "Sync")))
+                                            (enterkeyhint . "search")
+                                            (title . "Type to filter, press Enter to sync")
+                                            (placeholder . "Filter headings, TODOs, #tags..."))))
                                (div ((class . "ox-tasks-filters"))
                                     ,(webx-chip-group
                                       :id "ox-task-filters"
@@ -577,7 +599,7 @@ INITIAL-CONTEXT is an optional plist with `:file', `:headline',
                                                (:value "INPROGRESS" :label "INPROGRESS")
                                                (:value "captured" :label "Session Captures")))
                                     (button ((id . "ox-hide-done") (type . "button")
-                                             (class . "webx-chip ox-chip")
+                                             (class . "webx-chip")
                                              (aria-pressed . "false")
                                              (title . "Hide DONE and cancelled tasks"))
                                             "Hide DONE")))
@@ -587,40 +609,6 @@ INITIAL-CONTEXT is an optional plist with `:file', `:headline',
                                    (ul ((id . "ox-recent-list") (class . "ox-recent-list")) ""))
                           (div ((id . "ox-tasks-tree") (class . "ox-tasks-tree"))
                                ""))
-                 (section ((class . "ox-pane") (data-webx-panel . "form")
-                           (hidden . "hidden") (aria-label . "Capture Form"))
-                          (div ((class . "ox-form-header"))
-                               (h2 nil "Capture Entry"))
-                          (form ((id . "ox-capture-form") (class . "ox-form"))
-                                (div ((class . "ox-field"))
-                                     (label ((for . "ox-form-title")) "Title")
-                                     (input ((id . "ox-form-title") (name . "title")
-                                             (type . "text") (required . "required"))))
-                                (div ((class . "ox-field"))
-                                     (label ((for . "ox-form-template")) "Template")
-                                     (select ((id . "ox-form-template") (name . "template")) ""))
-                                (div ((class . "ox-field"))
-                                     (label ((for . "ox-form-file")) "Target File")
-                                     (input ((id . "ox-form-file") (name . "file")
-                                             (type . "text"))))
-                                (div ((class . "ox-field"))
-                                     (label ((for . "ox-form-headline")) "Headline Path")
-                                     (input ((id . "ox-form-headline") (name . "headline")
-                                             (type . "text") (list . "ox-headline-options")))
-                                     (datalist ((id . "ox-headline-options")) ""))
-                                (div ((class . "ox-field"))
-                                     (label ((for . "ox-form-body")) "Body")
-                                     (textarea ((id . "ox-form-body") (name . "body")
-                                                (rows . "5"))
-                                               ""))
-                                (div ((class . "ox-form-actions"))
-                                     (button ((id . "ox-form-submit") (type . "submit")
-                                              (class . "webx-btn"))
-                                             ,@(webx-control-content "↵" "Capture"))
-                                     (button ((id . "ox-form-cancel") (type . "button")
-                                              (class . "webx-btn webx-btn--secondary"))
-                                             "Cancel"))
-                                (div ((id . "ox-form-status") (role . "status")) "")))
                  (section ((id . "ox-sessions-pane") (class . "ox-pane")
                            (data-webx-panel . "sessions")
                            (hidden . "hidden") (aria-label . "Capture Sessions"))
@@ -634,6 +622,46 @@ INITIAL-CONTEXT is an optional plist with `:file', `:headline',
                                        "Close"))
                           (div ((id . "ox-sessions-list") (class . "ox-sessions-list"))
                                "")))
+            (dialog ((id . "ox-form-dialog") (class . "ox-form-dialog")
+                     (aria-labelledby . "ox-form-dialog-title"))
+                    (div ((class . "ox-form-dialog-inner"))
+                         (div ((class . "ox-form-header"))
+                              (h2 ((id . "ox-form-dialog-title")) "Capture Entry")
+                              (button ((id . "ox-form-close") (type . "button")
+                                       (class . "webx-command-close")
+                                       (aria-label . "Close capture form")
+                                       (title . "Close (Esc)"))
+                                      "×"))
+                         (form ((id . "ox-capture-form") (class . "ox-form"))
+                               (div ((class . "ox-field"))
+                                    (label ((for . "ox-form-title")) "Title")
+                                    (input ((id . "ox-form-title") (name . "title")
+                                            (type . "text") (required . "required"))))
+                               (div ((class . "ox-field"))
+                                    (label ((for . "ox-form-template")) "Template")
+                                    (select ((id . "ox-form-template") (name . "template")) ""))
+                               (div ((class . "ox-field"))
+                                    (label ((for . "ox-form-file")) "Target File")
+                                    (input ((id . "ox-form-file") (name . "file")
+                                            (type . "text"))))
+                               (div ((class . "ox-field"))
+                                    (label ((for . "ox-form-headline")) "Headline Path")
+                                    (input ((id . "ox-form-headline") (name . "headline")
+                                            (type . "text") (list . "ox-headline-options")))
+                                    (datalist ((id . "ox-headline-options")) ""))
+                               (div ((class . "ox-field"))
+                                    (label ((for . "ox-form-body")) "Body")
+                                    (textarea ((id . "ox-form-body") (name . "body")
+                                               (rows . "5"))
+                                              ""))
+                               (div ((class . "ox-form-actions"))
+                                    (button ((id . "ox-form-submit") (type . "submit")
+                                             (class . "webx-btn"))
+                                            ,@(webx-control-content "↵" "Capture"))
+                                    (button ((id . "ox-form-cancel") (type . "button")
+                                             (class . "webx-btn webx-btn--secondary"))
+                                            "Cancel"))
+                               (div ((id . "ox-form-status") (role . "status")) ""))))
             ,(webx-command-menu
               :id "ox-commander"
               :title "Switch shell, target, template, or command..."
