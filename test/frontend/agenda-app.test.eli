@@ -3,6 +3,7 @@
   (import "../../assets/dist/agenda-app.mjs"
           buildCommandItems
           filterSnapshotSections
+          formatViewSubtitle
           itemMatches
           renderStream
           shiftIsoDate
@@ -59,6 +60,7 @@
   (defun makeDoc ()
     (js-object
       :createElement (lambda (tag) (makeFakeNode tag))
+      :createElementNS (lambda (_ns tag) (makeFakeNode tag))
       :createTextNode (lambda (text) (js-object :nodeType 3 :textContent text))))
 
   (describe "orgx.agendaApp"
@@ -140,7 +142,14 @@
             (strictEq (js-call items :some (lambda (i) (and (= (get i :kind) "action")
                                                       (js-call (get i :label) :includes "Refresh")))) t))))
 
-      (test "renderStream right-aligns tags/capture icon and filters by file click"
+      (test "formatViewSubtitle omits redundant built-in label"
+        (lambda ()
+          (strictEq (formatViewSubtitle (js-object :annotation "built-in")) "")
+          (strictEq (formatViewSubtitle (js-object :annotation " Built-In ")) "")
+          (strictEq (formatViewSubtitle (js-object :annotation "")) "")
+          (strictEq (formatViewSubtitle (js-object :annotation "todo")) "todo")))
+
+      (test "renderStream right-aligns tags, file icon, and capture icon and filters by file click"
         (lambda ()
           (let* ((doc (makeDoc))
                  (stream (js-call doc :createElement "div"))
@@ -193,17 +202,24 @@
               (let* ((sec (aref (get stream :children) 0))
                      (li (aref (get (aref (get sec :children) 1) :children) 0))
                      (top (aref (get li :children) 0))
-                     (meta (aref (get li :children) 1))
                      (topKids (get top :children))
                      (right (aref topKids (- (js-length topKids) 1)))
-                     (rightKids (get right :children)))
+                     (rightKids (get right :children))
+                     (fileBtn (js-call rightKids :find
+                                       (lambda (c) (= (get c :className) "oa-file-filter-btn")))))
                 (ok (js-call (get sec :className) :includes "oa-section--today"))
                 (strictEq (get right :className) "oa-item-right")
-                (strictEq (get (aref rightKids 1) :className) "oa-capture-icon")
+                (ok fileBtn)
+                (strictEq (js-call fileBtn :getAttribute "title") "a.org")
+                (strictEq (js-call fileBtn :getAttribute "aria-label") "Filter to a.org")
+                (strictEq (get (aref (get fileBtn :children) 0) :tagName) "svg")
+                (strictEq (js-call rightKids :some (lambda (c) (= (get c :className) "oa-capture-icon"))) t)
                 (strictEq (js-call rightKids :some (lambda (c) (= (get c :className) "oa-delete-icon"))) false)
+                ;; Meta row is omitted when time/extra are empty.
+                (strictEq (js-length (get li :children)) 1)
                 (js-call (aref topKids 2) :emit "click")
                 (strictEq (get clicked :id) "x1")
-                (js-call (aref (get meta :children) 0) :emit "click")
+                (js-call fileBtn :emit "click" (js-object :stopPropagation noop))
                 (strictEq filteredFile "a.org"))
 
               (let ((mutState (js-call globalThis.Object :assign

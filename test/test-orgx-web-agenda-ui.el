@@ -75,6 +75,26 @@
     (should (string-search "safe-area-inset-bottom" css))
     (should (string-search "340px" css))
     (should (string-search "var(--tap-min" css))
+    ;; Toast overlay pinned lower-left, calm loading state (no inline loading bar).
+    (should (string-match-p "\\.webx-toast-region{[^}]*position:fixed" css))
+    (should (string-match-p "\\.webx-toast-region{[^}]*left:16px" css))
+    (should (string-match-p "\\.webx-toast-region{[^}]*bottom:16px" css))
+    (should (string-search "data-loading=\"false\"" html))
+    (should-not (string-search "id=\"oa-loading-bar\"" html))
+    (should-not (string-search "oa-loading-bar" css))
+    ;; Redundant "built-in" subtitle is dropped from the active heading.
+    (should-not (string-search ">built-in<" html))
+    ;; Filters and date controls share the same controls bar row with visual separation.
+    (should (string-search "class=\"oa-controls-bar\"" html))
+    (should (string-match-p "\\.oa-date-steps{[^}]*border-inline-start:1px solid var(--border)" css))
+    ;; File filter renders as an inline page+pencil SVG icon button on the right.
+    (should (string-search "class=\"oa-icon-svg\"" html))
+    (should (string-search "aria-label=\"Filter to a.org\"" html))
+    (should (string-search "title=\"a.org\"" html))
+    ;; Independent desktop pane scrolling with vertical rule matching orgx-web/denote-web.
+    (should (string-match-p "\\.oa-main \\.webx-workspace-navigation{[^}]*overflow-y:auto" css))
+    (should (string-match-p "\\.oa-main \\.webx-workspace-navigation{[^}]*border-right:1px solid var(--border)" css))
+    (should (string-match-p "\\.oa-main \\.webx-workspace-content{[^}]*overflow-y:auto" css))
     (should-not (string-search "class=\"oa-delete-icon\"" html))
     ;; When allowMutations is enabled, render Editable badge and delete controls.
     (let* ((mut-snap (plist-put (copy-sequence snapshot) :allowMutations t))
@@ -82,17 +102,22 @@
       (should (string-search "data-oa-allow-mutations=\"true\"" mut-html))
       (should (string-search "Editable" mut-html))
       (should (string-search "class=\"oa-delete-icon\"" mut-html)))
-    ;; Loading bar is omitted from SSR when not pending (cleaner EWW/no-JS).
-    (should-not (string-search "id=\"oa-loading-bar\"" html))
-    ;; Non-date-based view hides date stepping controls and shows loading bar when pending.
-    (let* ((todo-snap '(:view (:key "dt" :label "Tasks" :isDateBased :false)
+    ;; Non-date-based view hides date stepping controls (desktop & mobile), keeps non-built-in
+    ;; subtitle, and swaps badge to Loading… when pending without rendering an inline bar.
+    (let* ((todo-snap '(:view (:key "dt" :label "Tasks" :annotation "todo" :isDateBased :false)
                         :span "week" :startDate "2026-12-30" :query ""
                         :pending t :totalCount 0 :sections [] :warnings []))
            (todo-html (orgx-web-agenda-ui-page "/agenda" catalog todo-snap)))
       (should (string-match-p
                "id=\"oa-date-steps\" class=\"oa-date-steps\" hidden\\(?:=\"hidden\"\\)?[ >]"
                todo-html))
-      (should (string-search "id=\"oa-loading-bar\"" todo-html)))))
+      (should (string-match-p
+               "id=\"oa-mobile-prev\" class=\"webx-btn webx-btn--secondary\"[^>]*hidden\\(?:=\"hidden\"\\)?[ >]"
+               todo-html))
+      (should (string-search "class=\"webx-section-subtitle\">todo<" todo-html))
+      (should (string-search "data-loading=\"true\"" todo-html))
+      (should (string-search "Loading…" todo-html))
+      (should-not (string-search "id=\"oa-loading-bar\"" todo-html)))))
 
 (ert-deftest test-orgx-web-agenda-ui-empty-state ()
   (let* ((catalog '(:views [(:key "a" :label "Agenda" :group "Built-in" :pinned t)]

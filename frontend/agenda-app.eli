@@ -204,6 +204,43 @@
             (js-call btn :addEventListener "click" (lambda () (funcall onClear)))
             (js-call slotEl :appendChild btn))))))
 
+  (defun formatViewSubtitle (view)
+    (let* ((ann (if (and view (get view :annotation))
+                  (js-call (globalThis.String (get view :annotation)) :trim)
+                  ""))
+           (lower (js-call ann :toLowerCase)))
+      (if (or (= ann "") (= lower "built-in")) "" ann)))
+
+  (defun createFileIconSvg (doc)
+    (let* ((ns "http://www.w3.org/2000/svg")
+           (mk (lambda (tag)
+                 (if (and doc (get doc :createElementNS))
+                   (js-call doc :createElementNS ns tag)
+                   (js-call doc :createElement tag))))
+           (svg (funcall mk "svg"))
+           (paths (js-array
+                    "M12 20h9"
+                    "M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"
+                    "M14 2v6h6"
+                    "m18.5 11.5-6 6-2.5.5.5-2.5 6-6a1.4 1.4 0 0 1 2 2Z"))
+           (pi 0))
+      (js-call svg :setAttribute "class" "oa-icon-svg")
+      (js-call svg :setAttribute "width" "14")
+      (js-call svg :setAttribute "height" "14")
+      (js-call svg :setAttribute "viewBox" "0 0 24 24")
+      (js-call svg :setAttribute "fill" "none")
+      (js-call svg :setAttribute "stroke" "currentColor")
+      (js-call svg :setAttribute "stroke-width" "2")
+      (js-call svg :setAttribute "stroke-linecap" "round")
+      (js-call svg :setAttribute "stroke-linejoin" "round")
+      (js-call svg :setAttribute "aria-hidden" "true")
+      (while (< pi (js-length paths))
+        (let ((p (funcall mk "path")))
+          (js-call p :setAttribute "d" (aref paths pi))
+          (js-call svg :appendChild p))
+        (setq pi (1+ pi)))
+      svg))
+
   (defun renderStream (doc streamEl state prefix onSelectItem onFilterFile onToggleInline onDeleteItem)
     (when streamEl
       (let* ((filtered (filterSnapshotSections (get state :snapshot)
@@ -226,12 +263,12 @@
             (js-call empty :setAttribute "role" "status")
             (put title :className "webx-empty-state-title")
             (put title :textContent (cond
-                                      ((get state :pending) "Loading agenda in background…")
+                                      ((get state :pending) "Loading…")
                                       (hint "Enter a query")
                                       (t "No matching agenda items")))
             (put msg :className "webx-empty-state-message")
             (put msg :textContent (cond
-                                    ((get state :pending) "Emacs remains responsive while this view builds.")
+                                    ((get state :pending) "Fetching agenda items.")
                                     (hint hint)
                                     (t "Try another view, date, or search filter.")))
             (js-call empty :appendChild title)
@@ -273,12 +310,11 @@
                        (extra (or (get it :extra) ""))
                        (cat (or (get it :category) ""))
                        (fileName (or (get it :fileName) ""))
-                       (sourceLabel (if (> (js-length cat) 0) cat fileName))
                        (filterKey (if (> (js-length fileName) 0) fileName cat))
                        (tags (or (get it :tags) (js-array)))
                        (capHref (buildCaptureHref capturePrefix (get it :file) (get it :headlinePath)))
                        (canDelete (and allowMutations (get it :file) (not (= (get it :file) ""))))
-                       (right (when (or (> (js-length tags) 0) capHref canDelete)
+                       (right (when (or (> (js-length tags) 0) (> (js-length filterKey) 0) capHref canDelete)
                                 (js-call doc :createElement "div"))))
                   (put li :className (if (= id (get state :selectedId))
                                        "oa-item oa-item--selected"
@@ -314,6 +350,19 @@
                             (js-call tg :appendChild pill))
                           (setq ti (1+ ti)))
                         (js-call right :appendChild tg)))
+                    (when (> (js-length filterKey) 0)
+                      (let ((fbtn (js-call doc :createElement "button")))
+                        (put fbtn :type "button")
+                        (put fbtn :className "oa-file-filter-btn")
+                        (js-call fbtn :setAttribute "aria-label" (str "Filter to " filterKey))
+                        (js-call fbtn :setAttribute "title" filterKey)
+                        (js-call fbtn :appendChild (createFileIconSvg doc))
+                        (js-call fbtn :addEventListener "click"
+                          (lambda (ev)
+                            (when (and ev (get ev :stopPropagation))
+                              (js-call ev :stopPropagation))
+                            (when onFilterFile (funcall onFilterFile filterKey))))
+                        (js-call right :appendChild fbtn)))
                     (when capHref
                       (let ((a (js-call doc :createElement "a")))
                         (put a :className "oa-capture-icon")
@@ -337,25 +386,17 @@
                         (js-call right :appendChild del)))
                     (js-call top :appendChild right))
                   (js-call li :appendChild top)
-                  (put meta :className "oa-item-meta")
-                  (when (> (js-length timeStr) 0)
-                    (let ((el (js-call doc :createElement "span")))
-                      (put el :textContent timeStr)
-                      (js-call meta :appendChild el)))
-                  (when (> (js-length extra) 0)
-                    (let ((el (js-call doc :createElement "span")))
-                      (put el :textContent extra)
-                      (js-call meta :appendChild el)))
-                  (when (> (js-length sourceLabel) 0)
-                    (let ((fbtn (js-call doc :createElement "button")))
-                      (put fbtn :type "button")
-                      (put fbtn :className "oa-file-filter-btn")
-                      (put fbtn :textContent sourceLabel)
-                      (js-call fbtn :setAttribute "title" (str "Filter to " filterKey))
-                      (js-call fbtn :addEventListener "click"
-                        (lambda () (when onFilterFile (funcall onFilterFile filterKey))))
-                      (js-call meta :appendChild fbtn)))
-                  (js-call li :appendChild meta)
+                  (when (or (> (js-length timeStr) 0) (> (js-length extra) 0))
+                    (put meta :className "oa-item-meta")
+                    (when (> (js-length timeStr) 0)
+                      (let ((el (js-call doc :createElement "span")))
+                        (put el :textContent timeStr)
+                        (js-call meta :appendChild el)))
+                    (when (> (js-length extra) 0)
+                      (let ((el (js-call doc :createElement "span")))
+                        (put el :textContent extra)
+                        (js-call meta :appendChild el)))
+                    (js-call li :appendChild meta))
                   (when (and (get state :inlineBody) (js-call (get state :expandedInline) :has id))
                     (let ((det (js-call doc :createElement "details"))
                           (sum (js-call doc :createElement "summary"))
@@ -500,11 +541,6 @@
            (optDetailsEl (js-call doc :getElementById "oa-opt-details-pane"))
            (optInlineEl (js-call doc :getElementById "oa-opt-inline-body"))
            (refreshBtn (js-call doc :getElementById "oa-refresh-btn"))
-           (contentEl (js-call doc :getElementById "oa-content"))
-           (loadingBarEl (js-call doc :getElementById "oa-loading-bar"))
-           (loadingTextEl (js-call doc :getElementById "oa-loading-text"))
-           (cancelLoadBtn (js-call doc :getElementById "oa-cancel-load"))
-           (ensureLoadingBar nil)
            (dateStepsEl (js-call doc :getElementById "oa-date-steps"))
            (dateFieldsEl (js-call doc :getElementById "oa-date-fields"))
            (prevBtn (js-call doc :getElementById "oa-prev-date"))
@@ -514,8 +550,12 @@
            (mobTodayBtn (js-call doc :getElementById "oa-mobile-today"))
            (mobNextBtn (js-call doc :getElementById "oa-mobile-next"))
            (badgeEl (js-call doc :getElementById "oa-ws-badge"))
+           (headingEl (js-call doc :getElementById "oa-active-heading"))
            (titleEl (js-call doc :querySelector "#oa-active-heading .webx-section-title"))
+           (subtitleEl (js-call doc :querySelector "#oa-active-heading .webx-section-subtitle"))
            (countEl (js-call doc :querySelector "#oa-active-heading .webx-section-count"))
+           (wsStatusLabel (if (get state :allowMutations) "Editable" "Read-only"))
+           (setLoading nil)
            (displayCtrl nil)
            (selectedIdx -1)
            (activeAbort nil)
@@ -684,39 +724,21 @@
                              (notifyToast doc dom
                                (str "Could not load entry details: " (or (and err (get err :message)) err))
                                "error")))))))))
-      (setq ensureLoadingBar
-        (lambda ()
-          (unless loadingBarEl
-            (let ((bar (js-call doc :createElement "div"))
-                  (txt (js-call doc :createElement "span"))
-                  (btn (js-call doc :createElement "button")))
-              (put bar :id "oa-loading-bar")
-              (put bar :className "oa-loading-bar")
-              (js-call bar :setAttribute "role" "status")
-              (put txt :id "oa-loading-text")
-              (put txt :textContent "Loading agenda in background…")
-              (put btn :id "oa-cancel-load")
-              (put btn :type "button")
-              (put btn :className "webx-btn webx-btn--secondary")
-              (put btn :textContent "Cancel")
-              (js-call btn :addEventListener "click"
-                (lambda () (funcall cancelActiveLoad false)))
-              (js-call bar :appendChild txt)
-              (js-call bar :appendChild btn)
-              (when contentEl
-                (js-call contentEl :insertBefore bar (get contentEl :firstChild)))
-              (setq loadingBarEl bar)
-              (setq loadingTextEl txt)
-              (setq cancelLoadBtn btn)))
-          loadingBarEl))
+      (setq setLoading
+        (lambda (loading)
+          (put state :pending (not (not loading)))
+          (when appEl
+            (js-call appEl :setAttribute "data-loading" (if loading "true" "false")))
+          (when badgeEl
+            (js-call badgeEl :setAttribute "data-loading" (if loading "true" "false"))
+            (put badgeEl :textContent (if loading "Loading…" wsStatusLabel)))))
       (setq cancelActiveLoad
         (lambda (silent)
           (let ((jobId activeJobId)
                 (abort activeAbort))
             (setq activeJobId nil)
             (setq activeAbort nil)
-            (setHidden loadingBarEl t)
-            (put state :pending false)
+            (funcall setLoading false)
             (when abort (try (js-call abort :abort) (catch _err nil)))
             (when jobId
               (try (js-call http :postJson (str prefix "/api/jobs/" (js-call (js* "globalThis") :encodeURIComponent jobId) "/cancel") (js-object))
@@ -734,11 +756,25 @@
                  (cached (if force nil (js-call (get state :cache) :get ck)))
                  (applySnap
                    (lambda (snap)
-                     (put state :pending false)
-                     (setHidden loadingBarEl t)
+                     (funcall setLoading false)
                      (put state :snapshot snap)
                      (when (and titleEl (get snap :view))
                        (put titleEl :textContent (or (get (get snap :view) :label) nextView)))
+                     (let ((sub (formatViewSubtitle (get snap :view))))
+                       (if (= sub "")
+                         (when subtitleEl
+                           (put subtitleEl :textContent "")
+                           (js-call subtitleEl :setAttribute "hidden" "hidden"))
+                         (progn
+                           (unless (and subtitleEl (get subtitleEl :parentNode))
+                             (when headingEl
+                               (let ((p (js-call doc :createElement "p")))
+                                 (put p :className "webx-section-subtitle")
+                                 (js-call headingEl :appendChild p)
+                                 (setq subtitleEl p))))
+                           (when subtitleEl
+                             (put subtitleEl :textContent sub)
+                             (js-call subtitleEl :removeAttribute "hidden")))))
                      (funcall syncDateVisibility (get snap :view))
                      (funcall rerenderStream)
                      (when (and background streamEl)
@@ -767,11 +803,7 @@
                      (fetchOpts (if abort (js-object :signal (get abort :signal)) (js-object))))
                 (setq activeJobId jobId)
                 (setq activeAbort abort)
-                (put state :pending t)
-                (funcall ensureLoadingBar)
-                (when loadingTextEl
-                  (put loadingTextEl :textContent (str "Loading " nextView " in background…")))
-                (setHidden loadingBarEl false)
+                (funcall setLoading t)
                 (js-call
                   (js-call
                     (js-call http :fetchJson
@@ -793,15 +825,11 @@
                            (when (= activeJobId jobId)
                              (setq activeJobId nil)
                              (setq activeAbort nil)
-                             (put state :pending false)
-                             (setHidden loadingBarEl t)
-                             (let ((msg (or (and err (get err :message)) "Agenda load failed.")))
-                               (notifyToast doc dom
-                                 (if (and err (= (get err :name) "AbortError"))
-                                   "Agenda load cancelled."
-                                   msg)
-                                 (if (and err (= (get err :name) "AbortError")) "warning" "error"))
-                               (funcall rerenderStream))))))))))
+                             (funcall setLoading false)
+                             (unless (and err (= (get err :name) "AbortError"))
+                               (let ((msg (or (and err (get err :message)) "Agenda load failed.")))
+                                 (notifyToast doc dom msg "error")))
+                             (funcall rerenderStream)))))))))
       (setq refreshCatalog
         (lambda ()
           (js-call
@@ -831,9 +859,6 @@
       (when optInlineEl
         (js-call optInlineEl :addEventListener "change"
           (lambda () (funcall setInlineBody (not (not (get optInlineEl :checked)))))))
-      (when cancelLoadBtn
-        (js-call cancelLoadBtn :addEventListener "click"
-          (lambda () (funcall cancelActiveLoad false))))
       ;; Wire filter popover open/close.
       (when filterToggleBtn
         (js-call filterToggleBtn :addEventListener "click"
@@ -1050,12 +1075,14 @@
                         (js-object
                           :url (js-call wsMod :wsUrlForLocation (get win :location))
                           :onState (lambda (st)
+                                     (setq wsStatusLabel
+                                       (if (= st "open")
+                                         "Live"
+                                         (if (get state :allowMutations) "Editable" "Read-only")))
                                      (when badgeEl
                                        (js-call badgeEl :setAttribute "data-state" st)
-                                       (put badgeEl :textContent
-                                         (if (= st "open")
-                                           "Live"
-                                           (if (get state :allowMutations) "Editable" "Read-only")))))
+                                       (unless (get state :pending)
+                                         (put badgeEl :textContent wsStatusLabel))))
                           :onMessage (lambda (raw)
                                        (let ((msg (js-call wsMod :parseWSMessage raw)))
                                          (when (and msg (not (js-call wsMod :isControlMessage msg)))
@@ -1104,6 +1131,7 @@
     itemMatches
     filterSnapshotSections
     viewUrl
+    formatViewSubtitle
     initialState
     buildCommandItems
     renderStream

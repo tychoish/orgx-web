@@ -37,8 +37,16 @@
      (background . "var(--bg-main)") (color . "var(--fg-main)"))
     (".oa-sidebar-controls"
      (display . "flex") (align-items . "center") (gap . "6px"))
+    (".webx-toast-region"
+     (position . "fixed") (left . "16px") (right . "auto") (bottom . "16px")
+     (z-index . "90") (display . "flex") (flex-direction . "column")
+     (gap . "8px") (max-width . "min(400px, calc(100vw - 32px))")
+     (pointer-events . "none"))
+    ("@keyframes oa-spin"
+     ("to" (transform . "rotate(360deg)")))
     (".oa-ws-badge"
      (flex . "0 0 auto") (display . "inline-flex") (align-items . "center")
+     (justify-content . "center") (min-width . "82px")
      (gap . "5px") (padding . "3px 9px")
      (font-family . "var(--font-mono)") (font-size . "11px"))
     (".oa-ws-badge::before"
@@ -50,6 +58,15 @@
     (".oa-ws-badge[data-state=closed],.oa-ws-badge[data-state=error]"
      (color . "var(--danger)") (border-color . "var(--danger)")
      (background . "var(--bg-main)"))
+    (".oa-ws-badge[data-loading=true]"
+     (color . "var(--accent)") (border-color . "var(--accent)")
+     (background . "var(--bg-main)"))
+    (".oa-ws-badge[data-loading=true]::before"
+     (width . "8px") (height . "8px") (background . "transparent")
+     (border . "1.5px solid currentColor") (border-top-color . "transparent")
+     (animation . "oa-spin 0.8s linear infinite"))
+    ("@media (prefers-reduced-motion: reduce)"
+     (".oa-ws-badge[data-loading=true]::before" (animation . "none")))
     (".oa-filter-popover"
      (position . "fixed") (top . "56px") (right . "16px")
      (z-index . "50") (width . "min(360px, calc(100vw - 24px))")
@@ -104,17 +121,24 @@
      (font-weight . "700") (color . "var(--accent)") (flex . "0 0 auto"))
     (".oa-date-bar"
      (display . "flex") (align-items . "center") (justify-content . "space-between")
-     (flex-wrap . "wrap") (gap . "8px") (margin-bottom . "10px"))
-    (".oa-date-steps"
-     (display . "inline-flex") (align-items . "center") (gap . "6px"))
-    (".oa-date-steps[hidden]" (display . "none"))
-    (".oa-loading-bar"
+     (flex-wrap . "wrap") (gap . "8px") (margin-bottom . "8px"))
+    (".oa-controls-bar"
      (display . "flex") (align-items . "center") (justify-content . "space-between")
-     (gap . "10px") (padding . "8px 12px") (margin-bottom . "12px")
-     (border . "1px solid var(--accent)") (border-radius . "6px")
-     (background . "var(--bg-tint)") (color . "var(--fg-main)")
-     (font-size . "14px"))
-    (".oa-loading-bar[hidden]" (display . "none"))
+     (flex-wrap . "wrap") (gap . "8px 14px") (margin-bottom . "12px"))
+    (".oa-date-steps"
+     (display . "inline-flex") (align-items . "center") (gap . "4px")
+     (flex . "0 0 auto") (padding-inline-start . "12px")
+     (border-inline-start . "1px solid var(--border)"))
+    (".oa-date-steps .webx-btn"
+     (min-height . "36px") (padding . "4px 10px") (font-size . "13px")
+     (background . "var(--bg-panel)") (border-color . "var(--border)"))
+    (".oa-date-steps .webx-btn:hover:not(:disabled)"
+     (background . "var(--bg-tint)") (border-color . "var(--accent)"))
+    (".oa-date-steps[hidden]" (display . "none"))
+    ("#oa-stream"
+     (transition . "opacity 160ms ease"))
+    ("#oa-app[data-loading=true] #oa-stream"
+     (opacity . "0.55"))
     (".oa-warnings"
      (margin-bottom . "12px") (padding . "10px 12px")
      (border . "1px solid var(--warning)") (border-radius . "6px")
@@ -127,7 +151,9 @@
      (color . "var(--fg-muted)") (font-size . "0.9rem"))
     (".oa-quick-filters"
      (display . "flex") (align-items . "center") (flex-wrap . "wrap")
-     (gap . "8px") (margin-bottom . "12px"))
+     (gap . "6px") (min-width . "0"))
+    (".oa-quick-filters .webx-chip"
+     (min-height . "36px") (padding . "4px 10px") (font-size . "13px"))
     (".oa-active-file-chip"
      (display . "inline-flex") (align-items . "center") (gap . "6px")
      (min-height . "34px") (padding . "4px 10px")
@@ -175,13 +201,16 @@
      (display . "flex") (align-items . "center") (flex-wrap . "wrap")
      (gap . "6px") (font-size . "0.82rem") (color . "var(--fg-muted)"))
     (".oa-file-filter-btn"
-     (background . "transparent") (border . "1px solid transparent")
-     (border-radius . "4px") (padding . "1px 5px") (margin . "0")
-     (color . "var(--fg-muted)") (font-family . "var(--font-mono)")
-     (font-size . "12px") (cursor . "pointer") (text-decoration . "none"))
+     (display . "inline-flex") (align-items . "center") (justify-content . "center")
+     (min-width . "28px") (min-height . "28px") (padding . "4px") (margin . "0")
+     (border . "1px solid var(--border)") (border-radius . "var(--radius-control, 6px)")
+     (background . "var(--bg-main)") (color . "var(--fg-muted)")
+     (cursor . "pointer") (text-decoration . "none") (line-height . "1"))
     (".oa-file-filter-btn:hover,.oa-file-filter-btn:focus-visible"
      (color . "var(--accent)") (border-color . "var(--accent)")
      (background . "var(--bg-tint)"))
+    (".oa-icon-svg"
+     (display . "block") (width . "14px") (height . "14px") (flex . "0 0 auto"))
     (".oa-capture-icon"
      (display . "inline-flex") (align-items . "center") (justify-content . "center")
      (min-width . "28px") (min-height . "28px") (padding . "2px 6px")
@@ -269,6 +298,7 @@
      (padding . "6px 8px calc(6px + env(safe-area-inset-bottom)) 8px")
      (background . "var(--bg-dim)") (border-top . "1px solid var(--border)"))
     (".oa-mobile-toolbar .webx-btn" (flex . "1 1 0") (min-width . "0"))
+    (".oa-mobile-toolbar [hidden]" (display . "none"))
     (".oa-cmd-item"
      (display . "flex") (align-items . "center") (gap . "8px")
      (width . "100%") (min-height . "40px")
@@ -291,13 +321,37 @@
       (left . "0") (right . "0") (width . "100%")
       (border-left . "0") (border-right . "0") (border-radius . "0"))
      (".oa-main" (padding . "8px 8px 16px 8px"))
+     (".oa-date-steps" (padding-inline-start . "0") (border-inline-start . "0"))
+     (".oa-quick-filters .webx-chip,.oa-date-steps .webx-btn"
+      (min-height . "var(--tap-min)"))
      ("#oa-app .webx-header" (flex-wrap . "wrap"))
      ("#oa-app .webx-header-controls" (flex-wrap . "wrap") (max-width . "100%"))
-     (".oa-capture-icon,.oa-delete-icon" (min-width . "var(--tap-min)") (min-height . "var(--tap-min)")))
+     (".oa-capture-icon,.oa-delete-icon,.oa-file-filter-btn"
+      (min-width . "var(--tap-min)") (min-height . "var(--tap-min)")))
     ("@media (min-width: 768px)"
+     ("html,body" (height . "100%"))
+     ("#oa-app" (height . "100dvh") (max-height . "100dvh") (overflow . "hidden"))
+     (".oa-main"
+      (flex . "1 1 auto") (min-height . "0")
+      (display . "flex") (flex-direction . "column")
+      (overflow . "hidden") (padding . "0"))
+     (".oa-main .webx-workspace"
+      (flex . "1 1 auto") (min-height . "0")
+      (display . "flex") (flex-direction . "column") (overflow . "hidden"))
+     (".oa-main .webx-workspace-body"
+      (flex . "1 1 auto") (min-height . "0") (gap . "0") (overflow . "hidden"))
      (".oa-mobile-toolbar" (display . "none"))
-     (".oa-main .webx-workspace-navigation" (flex . "0 0 var(--oa-sidebar-width, 340px)"))
-     (".oa-main .webx-workspace-inspector" (flex . "0 0 22rem")))))
+     (".oa-main .webx-workspace-navigation"
+      (flex . "0 0 var(--oa-sidebar-width, 340px)") (min-height . "0")
+      (overflow-y . "auto") (padding . "12px 14px")
+      (border-right . "1px solid var(--border)"))
+     (".oa-main .webx-workspace-content"
+      (flex . "1 1 0") (min-width . "0") (min-height . "0")
+      (overflow-y . "auto") (padding . "12px 16px"))
+     (".oa-main .webx-workspace-inspector"
+      (flex . "0 0 22rem") (min-height . "0")
+      (overflow-y . "auto") (padding . "12px 14px")
+      (border-left . "1px solid var(--border)")))))
 
 (defun orgx-web-agenda-ui--safe-href (target denote-prefix)
   "Resolve safe href for Org link TARGET with optional DENOTE-PREFIX."
@@ -433,6 +487,26 @@
                             (cdr grp)))))
              groups))))
 
+(defun orgx-web-agenda-ui--subtitle (view)
+  "Return display subtitle for VIEW, omitting redundant \"built-in\"."
+  (let ((ann (string-trim (or (plist-get view :annotation) ""))))
+    (unless (or (string-empty-p ann)
+                (string-equal-ignore-case ann "built-in"))
+      ann)))
+
+(defun orgx-web-agenda-ui--file-icon-svg ()
+  "Return inline SVG page-with-pencil icon node for file filtering."
+  '(svg ((class . "oa-icon-svg")
+         (width . "14") (height . "14")
+         (viewBox . "0 0 24 24")
+         (fill . "none") (stroke . "currentColor")
+         (stroke-width . "2") (stroke-linecap . "round")
+         (stroke-linejoin . "round") (aria-hidden . "true"))
+        (path ((d . "M12 20h9")))
+        (path ((d . "M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z")))
+        (path ((d . "M14 2v6h6")))
+        (path ((d . "m18.5 11.5-6 6-2.5.5.5-2.5 6-6a1.4 1.4 0 0 1 2 2Z")))))
+
 (defun orgx-web-agenda-ui--render-item (base active-key span start-date item denote-prefix capture-prefix &optional allow-mutations)
   "Render one agenda ITEM `<li>' node."
   (let* ((id (plist-get item :id))
@@ -446,7 +520,6 @@
          (time-str (or (plist-get item :time) ""))
          (extra (or (plist-get item :extra) ""))
          (cat (or (plist-get item :category) ""))
-         (source-label (if (not (string-empty-p cat)) cat file-name))
          (filter-key (if (not (string-empty-p file-name)) file-name cat))
          (tags (append (plist-get item :tags) nil))
          (can-delete (and allow-mutations (not (string-empty-p file))))
@@ -471,7 +544,7 @@
                   `((span ((class . "oa-prio-badge")) ,(format "[#%s]" prio))))
               (span ((class . "oa-item-title"))
                     ,@(orgx-web-agenda-ui--inline-nodes title denote-prefix))
-              ,@(when (or tags capture-href can-delete)
+              ,@(when (or tags (not (string-empty-p filter-key)) capture-href can-delete)
                   `((div ((class . "oa-item-right"))
                          ,@(when tags
                              `((span ((class . "ox-tag-group"))
@@ -479,6 +552,14 @@
                                                   `(span ((class . "ox-tag"))
                                                          ,(format ":%s:" tag)))
                                                 tags))))
+                         ,@(when (not (string-empty-p filter-key))
+                             `((a ((class . "oa-file-filter-btn")
+                                   (href . ,(orgx-web-agenda-ui--view-url
+                                             base active-key span start-date filter-key))
+                                   (data-oa-filter-file . ,filter-key)
+                                   (aria-label . ,(format "Filter to %s" filter-key))
+                                   (title . ,filter-key))
+                                  ,(orgx-web-agenda-ui--file-icon-svg))))
                          ,@(when capture-href
                              `((a ((class . "oa-capture-icon")
                                    (href . ,capture-href)
@@ -492,18 +573,13 @@
                                         (aria-label . "Delete entry")
                                         (title . "Delete entry"))
                                        "×")))))))
-         (div ((class . "oa-item-meta"))
-              ,@(when (not (string-empty-p time-str))
-                  `((span ((class . "oa-item-time")) ,time-str)))
-              ,@(when (not (string-empty-p extra))
-                  `((span ((class . "oa-item-extra")) ,extra)))
-              ,@(when (not (string-empty-p source-label))
-                  `((a ((class . "oa-file-filter-btn")
-                        (href . ,(orgx-web-agenda-ui--view-url
-                                  base active-key span start-date filter-key))
-                        (data-oa-filter-file . ,filter-key)
-                        (title . ,(format "Filter to %s" filter-key)))
-                       ,source-label)))))))
+         ,@(when (or (not (string-empty-p time-str))
+                     (not (string-empty-p extra)))
+             `((div ((class . "oa-item-meta"))
+                    ,@(when (not (string-empty-p time-str))
+                        `((span ((class . "oa-item-time")) ,time-str)))
+                    ,@(when (not (string-empty-p extra))
+                        `((span ((class . "oa-item-extra")) ,extra)))))))))
 
 (defun orgx-web-agenda-ui--render-sections (base active-key span start-date snapshot denote-prefix capture-prefix &optional allow-mutations)
   "Render agenda SNAPSHOT sections, pending state, or empty state."
@@ -513,8 +589,8 @@
     (cond
      (pending
       (webx-empty-state
-       :title "Loading agenda in background…"
-       :message "Emacs remains responsive while this view builds."))
+       :title "Loading…"
+       :message "Fetching agenda items."))
      ((or (null sections)
           (= (or (plist-get snapshot :totalCount) 0) 0))
       (webx-empty-state
@@ -612,6 +688,7 @@ is the plist from `orgx-web-agenda-render-view'."
       `(div ((id . "oa-app")
              (data-font . "serif")
              (data-controls-display . "both")
+             (data-loading . ,(if pending "true" "false"))
              (data-filter-open . "false"))
             ,(webx-brand-header
               :logo "a."
@@ -659,8 +736,11 @@ is the plist from `orgx-web-agenda-render-view'."
                    :extra display-extra)
                  (span ((id . "oa-ws-badge") (class . "webx-badge oa-ws-badge")
                         (data-state . "connecting")
+                        (data-loading . ,(if pending "true" "false"))
                         (title . "Live sync status: connecting"))
-                       ,(if allow-mutations "Editable" "Read-only")))))
+                       ,(if pending
+                            "Loading…"
+                          (if allow-mutations "Editable" "Read-only"))))))
             (aside ((id . "oa-filter-popover") (class . "oa-filter-popover")
                     (aria-label . "Filter agenda"))
                    (h2 nil "Filter")
@@ -725,14 +805,6 @@ is the plist from `orgx-web-agenda-render-view'."
                                       (class . "webx-workspace-content")
                                       (aria-label . "Content"))
                                      (div ((id . "oa-content"))
-                                          ,@(when pending
-                                              `((div ((id . "oa-loading-bar") (class . "oa-loading-bar")
-                                                      (role . "status"))
-                                                     (span ((id . "oa-loading-text"))
-                                                           "Loading agenda in background…")
-                                                     (button ((id . "oa-cancel-load") (type . "button")
-                                                              (class . "webx-btn webx-btn--secondary"))
-                                                             "Cancel"))))
                                           ,@(when warnings
                                               `((div ((class . "oa-warnings") (role . "alert"))
                                                      (strong nil "Warnings")
@@ -744,7 +816,18 @@ is the plist from `orgx-web-agenda-render-view'."
                                                  :title (or (plist-get active-view :label) active-key)
                                                  :count (or (plist-get snapshot :totalCount) 0)
                                                  :level 1
-                                                 :subtitle (or (plist-get active-view :annotation) nil))
+                                                 :subtitle (orgx-web-agenda-ui--subtitle active-view)))
+                                          (div ((class . "oa-controls-bar"))
+                                               (div ((class . "oa-quick-filters"))
+                                                    ,(webx-chip-group
+                                                      :id "oa-quick-filters"
+                                                      :label "Quick filters"
+                                                      :active "all"
+                                                      :items '((:value "all" :label "All")
+                                                               (:value "todo" :label "TODO only")
+                                                               (:value "scheduled" :label "Scheduled")
+                                                               (:value "deadline" :label "Deadlines")))
+                                                    (span ((id . "oa-file-filter-chip-slot")) ""))
                                                (div ((id . "oa-date-steps") (class . "oa-date-steps")
                                                      ,@(unless is-date-based '((hidden . "hidden"))))
                                                     (a ((id . "oa-prev-date") (class . "webx-btn webx-btn--secondary")
@@ -756,16 +839,6 @@ is the plist from `orgx-web-agenda-render-view'."
                                                     (a ((id . "oa-next-date") (class . "webx-btn webx-btn--secondary")
                                                         (href . ,(orgx-web-agenda-ui--view-url base active-key span next-date query)))
                                                        "Next ›")))
-                                          (div ((class . "oa-quick-filters"))
-                                               ,(webx-chip-group
-                                                 :id "oa-quick-filters"
-                                                 :label "Quick filters"
-                                                 :active "all"
-                                                 :items '((:value "all" :label "All")
-                                                          (:value "todo" :label "TODO only")
-                                                          (:value "scheduled" :label "Scheduled")
-                                                          (:value "deadline" :label "Deadlines")))
-                                               (span ((id . "oa-file-filter-chip-slot")) ""))
                                           (div ((id . "oa-stream"))
                                                ,(orgx-web-agenda-ui--render-sections
                                                  base active-key span start-date
