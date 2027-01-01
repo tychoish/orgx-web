@@ -53,10 +53,11 @@
                                 (webx-request-create :method 'GET :path "/"
                                                      :prefix "/capture"))))
        (should (= (webx-response-status html) 200))
-       (should (string-match-p "ox-shell-form" (webx-response-body html)))
-       (should (string-search "interactive-widget=resizes-content" (webx-response-body html)))
+       (should (string-search "id=\"ox-shell-form\" class=\"ox-composer\" autocomplete=\"off\""
+                              (webx-response-body html)))
        (should (string-search "id=\"ox-shell-input\" type=\"search\""
                               (webx-response-body html)))
+       (should (string-search "interactive-widget=resizes-content" (webx-response-body html)))
        (should (string-match-p "ox-tasks-tree" (webx-response-body html)))
        (should (string-match-p "ox-commands-menu" (webx-response-body html)))
        (should (string-match-p "ox-display" (webx-response-body html)))
@@ -83,6 +84,7 @@
        (let ((css (webx-css-render (orgx-web-ui-styles))))
          (should (string-match-p "\\.ox-ws-badge{[^}]*border-radius:var(--radius-control, 6px)" css))
          (should (string-match-p "\\.ox-form-dialog{[^}]*border-radius:10px" css))
+         (should (string-search ".webx-main--full-bleed{padding:0;min-height:0;overflow:hidden;}" css))
          (should (string-search ".ox-form-dialog::backdrop" css))
          (should (string-match-p "#ox-app \\.ox-tasks-filters \\.webx-chip{[^}]*min-height:36px" css))
          (should (string-search ".ox-file-group[data-open=false] > .ox-file-header" css)))

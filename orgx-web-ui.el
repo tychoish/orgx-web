@@ -38,7 +38,7 @@
     (".webx-shell"
      (height . "100%") (min-height . "0") (overflow . "hidden"))
     (".webx-main--full-bleed"
-     (min-height . "0") (overflow . "hidden"))
+     (padding . "0") (min-height . "0") (overflow . "hidden"))
     ("#ox-app"
      (display . "flex") (flex-direction . "column")
      (height . "calc(100dvh - var(--webx-kb-inset, 0px))")
@@ -568,7 +568,8 @@ INITIAL-CONTEXT is an optional plist with `:file', `:headline',
                           (div ((id . "ox-completions") (class . "ox-completions")
                                 (aria-label . "Slash command completions"))
                                "")
-                          (form ((id . "ox-shell-form") (class . "ox-composer"))
+                          (form ((id . "ox-shell-form") (class . "ox-composer")
+                                 (autocomplete . "off"))
                                 ,(webx-popup-menu
                                   :id "ox-commands-menu"
                                   :label "Cmds"
